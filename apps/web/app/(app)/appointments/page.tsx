@@ -1124,7 +1124,7 @@ export default function AppointmentsPage() {
 
 			const exportCols = ALL_COLS.filter(c => visibleCols[c.key]);
 			worksheet.columns = [
-				{ header: 'Serial No', key: 'serialNo', width: 10 },
+				{ header: 'S.No', key: 'serialNo', width: 10 },
 				...exportCols.map(c => ({
 					header: c.label,
 					key: c.key,
@@ -1144,7 +1144,7 @@ export default function AppointmentsPage() {
 
 			const headerRowNumber = 7;
 			const headerRow = worksheet.getRow(headerRowNumber);
-			headerRow.values = ['Serial No', ...exportCols.map(c => c.label)];
+			headerRow.values = ['S.No', ...exportCols.map(c => c.label)];
 			headerRow.font = { bold: true };
 			headerRow.alignment = { horizontal: 'center', vertical: 'middle' };
 			headerRow.height = 22;
@@ -1230,7 +1230,7 @@ export default function AppointmentsPage() {
 		const cols = ALL_COLS.filter(c => visibleCols[c.key]);
 		const statusColIndex = cols.findIndex(c => c.key === 'status');
 
-		const head = [['Serial No', ...cols.map(c => c.label)]];
+		const head = [['S.No', ...cols.map(c => c.label)]];
 		const body = rowsToExport.map((a, index) => [index + 1, ...cols.map(c => getExportCellValue(a, c.key))]);
 
 		autoTable(doc, {
