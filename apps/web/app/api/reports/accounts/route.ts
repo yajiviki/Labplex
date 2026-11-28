@@ -1,5 +1,7 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '../../../../lib/db';
+import { auth } from '../../../../lib/auth';
+import { getAccessibleLabIds } from '../../../../lib/labAccess';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -82,7 +84,18 @@ type SummaryCardPayload = {
 
 export async function POST(req: Request) {
 	try {
+		const session = await auth();
+		if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+		const allowedLabIds = getAccessibleLabIds(session);
 		const { labId, vendorId, from, to, pivotLabIds } = await req.json();
+		if (allowedLabIds !== null && labId && !allowedLabIds.includes(labId)) {
+			return NextResponse.json({ error: 'You do not have access to the selected Lab.' }, { status: 403 });
+		}
+		const effectiveLabIds = allowedLabIds === null
+			? null
+			: labId
+				? [labId]
+				: allowedLabIds;
 
 		const fromDate = parseDateFlexible(from);
 		const toStart = parseDateFlexible(to);
@@ -103,6 +116,7 @@ export async function POST(req: Request) {
 		};
 
 		if (labId) whereBase.labId = labId;
+		else if (effectiveLabIds !== null) whereBase.labId = { in: effectiveLabIds };
 		if (vendorId) whereBase.vendorId = vendorId;
 
 		// ===== SUMMARY SOURCE =====
@@ -241,6 +255,7 @@ export async function POST(req: Request) {
           AND "apptAt" <= ${toDate}
           AND "status" IN ('Report - Completed', 'Completed')
           AND (${labId}::text IS NULL OR "labId" = ${labId})
+          AND (${allowedLabIds}::text[] IS NULL OR "labId" = ANY(${allowedLabIds}::text[]))
           AND (${vendorId}::text IS NULL OR "vendorId" = ${vendorId})
         GROUP BY 1
       )
@@ -254,11 +269,14 @@ export async function POST(req: Request) {
 		const serviceTypes: ('Local' | 'Outer')[] = ['Local', 'Outer'];
 		const visits: ('HOME' | 'CENTER')[] = ['HOME', 'CENTER'];
 
+		const permittedPivotIds = allowedLabIds === null
+			? (Array.isArray(pivotLabIds) && pivotLabIds.length ? pivotLabIds : undefined)
+			: effectiveLabIds;
 		const pivotWhere: any = {
 			isActive: 1,
 			apptAt: { gte: fromDate, lte: toDate },
 			status: { in: COMPLETED_STATUSES },
-			...(Array.isArray(pivotLabIds) && pivotLabIds.length ? { labId: { in: pivotLabIds } } : {}),
+			...(permittedPivotIds ? { labId: { in: permittedPivotIds } } : {}),
 			...(labId ? { labId } : {}),
 			...(vendorId ? { vendorId } : {}),
 		};

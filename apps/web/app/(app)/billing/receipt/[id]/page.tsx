@@ -1,6 +1,8 @@
 // page.tsx — Server Component (NO 'use client')
 import { notFound } from 'next/navigation';
 import { prisma } from '../../../../../lib/db';
+import { auth } from '../../../../../lib/auth';
+import { canAccessLab } from '../../../../../lib/labAccess';
 
 
 export const runtime = 'nodejs';
@@ -19,7 +21,11 @@ function ymdhms(d: Date) {
 }
 
 export default async function ReceiptPage({ params }: { params: { id: string } }) {
+	const session = await auth();
+	if (!session) notFound();
 	const id = params.id;
+	const access = await prisma.billing.findUnique({ where: { id }, select: { labId: true } });
+	if (!access || !canAccessLab(session, access.labId)) notFound();
 
 	const b = await prisma.billing.findUnique({
 		where: { id },

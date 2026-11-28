@@ -2,6 +2,7 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '../../../lib/db';
 import { auth } from '../../../lib/auth';
+import { canAccessLab, getAccessibleLabIds, labScopeWhere } from '../../../lib/labAccess';
 
 /* ---------- Helpers ---------- */
 function parseDateOnlyStart(v?: string | null) {
@@ -56,7 +57,7 @@ function toNumberOrNull(v: any): number | null {
 export async function GET(req: Request) {
 	try {
 		const session = await auth();
-		const sessionLabId = (session as any)?.labId as string | undefined;
+		if (!session) return Response.json({ error: 'Unauthorized' }, { status: 401 });
 
 		const { searchParams } = new URL(req.url);
 		const q = searchParams.get('q')?.trim() || '';
@@ -70,11 +71,7 @@ export async function GET(req: Request) {
 
 		const where: any = { isActive: 1 };
 
-		if (sessionLabId) {
-			where.labId = sessionLabId;
-		} else if (labIdParam && labIdParam !== 'All Labs') {
-			where.labId = labIdParam;
-		}
+		Object.assign(where, labScopeWhere(session, labIdParam && labIdParam !== 'All Labs' ? labIdParam : null));
 
 		if (status) where.status = status;
 		if (vendorId) where.vendorId = vendorId;
@@ -240,7 +237,8 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
 	try {
 		const session = await auth();
-		const sessionLabId = (session as any)?.labId as string | undefined;
+		if (!session) return Response.json({ error: 'Unauthorized' }, { status: 401 });
+		const allowedLabIds = getAccessibleLabIds(session);
 
 		const body = await req.json().catch(() => ({}));
 
@@ -268,6 +266,10 @@ export async function POST(req: Request) {
 			paymentDate,
 			testAmountRs,
 		} = body;
+		const requestedLabId = labId || (allowedLabIds?.[0] ?? null);
+		if (allowedLabIds !== null && (!requestedLabId || !canAccessLab(session, requestedLabId))) {
+			return Response.json({ error: 'You do not have access to the selected Lab.' }, { status: 403 });
+		}
 
 		if (!apptAt) return NextResponse.json({ error: 'apptAt is required' }, { status: 400 });
 		const resolvedVendorId = vendorId || insuranceVendorId || null;
@@ -287,7 +289,7 @@ export async function POST(req: Request) {
 				apptAt: new Date(apptAt),
 				vendorId: resolvedVendorId,
 				insuranceCompanyId,
-				labId: labId ?? sessionLabId ?? null,
+				labId: requestedLabId,
 
 				clientName: (clientName ?? patientName) || null,
 				clientRef: clientRef || null,

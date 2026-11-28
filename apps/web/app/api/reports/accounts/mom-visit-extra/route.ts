@@ -1,5 +1,7 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '../../../../../lib/db';
+import { auth } from '../../../../../lib/auth';
+import { labScopeWhere } from '../../../../../lib/labAccess';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -80,6 +82,8 @@ function addToMetric(metric: BucketMetric, travel: number, test: number) {
 
 export async function POST(req: Request) {
 	try {
+		const session = await auth();
+		if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 		const body = await req.json().catch(() => ({}));
 
 		const {
@@ -99,6 +103,7 @@ export async function POST(req: Request) {
 		const where: any = {
 			isActive: 1,
 			status: 'Report - Completed',
+			...labScopeWhere(session, labId),
 		};
 
 		const gte = parseYmdStart(from || undefined);
@@ -111,7 +116,6 @@ export async function POST(req: Request) {
 		}
 
 		if (accountId) where.insuranceCompanyId = accountId;
-		if (labId) where.labId = labId;
 		if (vendorId) where.vendorId = vendorId;
 
 		const rows = await prisma.appointment.findMany({

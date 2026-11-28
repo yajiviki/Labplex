@@ -1,5 +1,7 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '../../../../../lib/db';
+import { auth } from '../../../../../lib/auth';
+import { labScopeWhere } from '../../../../../lib/labAccess';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -30,6 +32,8 @@ const COMPLETED_STATUSES = ['Report - Completed', 'Completed'];
 
 export async function POST(req: Request) {
 	try {
+		const session = await auth();
+		if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 		const body = await req.json();
 		const { from, to, labId, vendorId, serviceType, visitType, extraMissing, reportCompletedOnly } = body || {};
 
@@ -41,7 +45,7 @@ export async function POST(req: Request) {
 		const where: any = {
 			isActive: 1,
 			apptAt: { gte: fromDate, lte: toDate },
-			...(labId ? { labId } : {}),
+			...labScopeWhere(session, labId),
 			...(vendorId ? { vendorId } : {}),
 			...(reportCompletedOnly ? { status: { in: COMPLETED_STATUSES } } : {}), // default true in client for pivot clicks
 			...(extraMissing ? { OR: [{ extraChargeRs: null }, { extraChargeRs: 0 }] } : {}),

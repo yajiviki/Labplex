@@ -1,6 +1,8 @@
 // app/api/billing/[id]/route.ts
 import { NextResponse } from 'next/server';
 import { prisma } from '../../../../lib/db';
+import { auth } from '../../../../lib/auth';
+import { canAccessLab } from '../../../../lib/labAccess';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -15,6 +17,8 @@ function parseYmd(s?: string | null) {
 
 export async function PUT(req: Request, { params }: { params: { id: string } }) {
 	try {
+		const session = await auth();
+		if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 		const id = params.id;
 		const body = await req.json().catch(() => ({}));
 
@@ -28,6 +32,10 @@ export async function PUT(req: Request, { params }: { params: { id: string } }) 
 		if (!id || !labId || !vendorId || !paidDateStr || !Number.isFinite(amount)) {
 			return NextResponse.json({ error: 'Missing/invalid fields.' }, { status: 400 });
 		}
+		if (!canAccessLab(session, labId)) return NextResponse.json({ error: 'You do not have access to the selected Lab.' }, { status: 403 });
+		const existing = await prisma.billing.findUnique({ where: { id }, select: { labId: true } });
+		if (!existing) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+		if (!canAccessLab(session, existing.labId)) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
 		const d = parseYmd(paidDateStr);
 		if (!d) return NextResponse.json({ error: 'Invalid paid date' }, { status: 400 });
 
@@ -46,8 +54,13 @@ export async function PUT(req: Request, { params }: { params: { id: string } }) 
 
 export async function DELETE(_req: Request, { params }: { params: { id: string } }) {
 	try {
+		const session = await auth();
+		if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 		const id = params.id;
 		if (!id) return NextResponse.json({ error: 'Invalid id' }, { status: 400 });
+		const existing = await prisma.billing.findUnique({ where: { id }, select: { labId: true } });
+		if (!existing) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+		if (!canAccessLab(session, existing.labId)) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
 
 		await prisma.billing.delete({ where: { id } });
 		return NextResponse.json({ ok: true });

@@ -1,4 +1,6 @@
 import { prisma } from '../../../../lib/db';
+import { auth } from '../../../../lib/auth';
+import { getAccessibleLabIds } from '../../../../lib/labAccess';
 import AccountsReportClient from './ui/AccountsReportClient';
 
 function startOfMonth(d = new Date()) { return new Date(d.getFullYear(), d.getMonth(), 1); }
@@ -9,9 +11,18 @@ function toYmd(d: Date) {
 }
 
 export default async function AccountsPage() {
+	const session = await auth();
+	const accessibleLabIds = getAccessibleLabIds(session);
 	// minimal lists
 	const [labs, vendors] = await Promise.all([
-		prisma.lab.findMany({ where: { isActive: 1 }, select: { id: true, name: true }, orderBy: { name: 'asc' } }),
+		prisma.lab.findMany({
+			where: {
+				isActive: 1,
+				...(accessibleLabIds === null ? {} : { id: { in: accessibleLabIds } }),
+			},
+			select: { id: true, name: true },
+			orderBy: { name: 'asc' },
+		}),
 		prisma.vendor.findMany({ where: { isActive: 1 }, select: { id: true, tpaName: true }, orderBy: { tpaName: 'asc' } }),
 	]);
 

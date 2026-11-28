@@ -53,6 +53,7 @@ model Lab {
 model User {
   id                   String               @id @default(cuid())
   labId                String
+  assignedLabIds       String[]             @default([])
   userId               String               @unique
   name                 String
   phone                String

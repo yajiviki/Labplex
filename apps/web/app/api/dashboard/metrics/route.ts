@@ -1,5 +1,7 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '../../../../lib/db';
+import { auth } from '../../../../lib/auth';
+import { getAccessibleLabIds } from '../../../../lib/labAccess';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic'; // useful while debugging to avoid caching
@@ -35,7 +37,14 @@ async function safeCount(where: any, label: string) {
 
 export async function POST(req: Request) {
 	try {
+		const session = await auth();
+		if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+		const allowedLabIds = getAccessibleLabIds(session);
 		const { labId, from, to } = await req.json();
+		if (allowedLabIds !== null && labId && !allowedLabIds.includes(labId)) {
+			return NextResponse.json({ error: 'You do not have access to the selected Lab.' }, { status: 403 });
+		}
+		const effectiveLabIds = allowedLabIds === null ? null : (labId ? [labId] : allowedLabIds);
 
 		const fromDate = parseDateFlexible(from);
 		const toStart = parseDateFlexible(to);
@@ -47,6 +56,7 @@ export async function POST(req: Request) {
 		// Base where: active rows; optionally filter lab
 		const whereBase: any = { ...ACTIVE };
 		if (labId) whereBase.labId = labId;
+		else if (effectiveLabIds !== null) whereBase.labId = { in: effectiveLabIds };
 
 		// ----------------- TILES -----------------
 		const todayStart = new Date();
@@ -133,6 +143,7 @@ export async function POST(req: Request) {
         FROM "Appointment"
         WHERE "isActive" = 1
           AND (${labId}::text IS NULL OR "labId" = ${labId})
+          AND (${allowedLabIds}::text[] IS NULL OR "labId" = ANY(${allowedLabIds}::text[]))
           AND "apptAt" >= ${fromDate}
           AND "apptAt" <= ${toDate}
         GROUP BY 1
@@ -168,6 +179,7 @@ export async function POST(req: Request) {
         FROM "Appointment"
         WHERE "isActive" = 1
           AND (${labId}::text IS NULL OR "labId" = ${labId})
+          AND (${allowedLabIds}::text[] IS NULL OR "labId" = ANY(${allowedLabIds}::text[]))
           AND "apptAt" >= ${fromDate}
           AND "apptAt" <= ${toDate}
         GROUP BY 1
@@ -204,6 +216,7 @@ export async function POST(req: Request) {
         FROM "Appointment"
         WHERE "isActive" = 1
           AND (${labId}::text IS NULL OR "labId" = ${labId})
+          AND (${allowedLabIds}::text[] IS NULL OR "labId" = ANY(${allowedLabIds}::text[]))
           AND "apptAt" >= ${fromDate}
           AND "apptAt" <= ${toDate}
         GROUP BY 1

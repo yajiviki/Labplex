@@ -1,5 +1,7 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '../../../../../lib/db';
+import { auth } from '../../../../../lib/auth';
+import { labScopeWhere } from '../../../../../lib/labAccess';
 
 
 function ynToBool(v: unknown): boolean {
@@ -51,11 +53,13 @@ export async function PUT(
 	{ params }: { params: { id: string } }
 ) {
 	try {
+		const session = await auth();
+		if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 		const body = await req.json().catch(() => ({}));
 
 		// Ensure appointment exists (and active)
 		const appt = await prisma.appointment.findFirst({
-			where: { id: params.id, isActive: 1 },
+			where: { id: params.id, ...labScopeWhere(session), isActive: 1 },
 			select: { id: true },
 		});
 		if (!appt) {
@@ -116,6 +120,13 @@ export async function GET(
 	{ params }: { params: { id: string } }
 ) {
 	try {
+		const session = await auth();
+		if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+		const appointment = await prisma.appointment.findFirst({
+			where: { id: params.id, ...labScopeWhere(session), isActive: 1 },
+			select: { id: true },
+		});
+		if (!appointment) return NextResponse.json({ error: 'Appointment not found' }, { status: 404 });
 		const t = await prisma.appointmentTests.findUnique({
 			where: { appointmentId: params.id },
 			select: {

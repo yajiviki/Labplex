@@ -1,6 +1,8 @@
 // app/api/reports/accounts/mom/route.ts
 import { NextResponse } from 'next/server';
 import { prisma } from '../../../../../lib/db';
+import { auth } from '../../../../../lib/auth';
+import { labScopeWhere } from '../../../../../lib/labAccess';
 
 
 function parseYmdStart(v?: string | null) {
@@ -19,6 +21,8 @@ function yyyymm(d: Date) {
 
 export async function POST(req: Request) {
 	try {
+		const session = await auth();
+		if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 		const body = await req.json().catch(() => ({}));
 		const {
 			accountId,     // insuranceCompanyId (optional)
@@ -34,7 +38,7 @@ export async function POST(req: Request) {
 			to?: string | null;
 		} = body || {};
 
-		const where: any = { isActive: 1 };
+		const where: any = { isActive: 1, ...labScopeWhere(session, labId) };
 
 		// date filter (inclusive)
 		const gte = parseYmdStart(from || undefined);
@@ -46,7 +50,6 @@ export async function POST(req: Request) {
 		}
 
 		if (accountId) where.insuranceCompanyId = accountId;
-		if (labId) where.labId = labId;
 		if (vendorId) where.vendorId = vendorId;
 
 		// Pull minimal fields and aggregate in JS (DB-agnostic).

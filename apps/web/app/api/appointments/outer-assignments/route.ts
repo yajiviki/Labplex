@@ -2,6 +2,7 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '../../../../lib/db';
 import { auth } from '../../../../lib/auth';
+import { getAccessibleLabIds, labScopeWhere } from '../../../../lib/labAccess';
 
 export const dynamic = 'force-dynamic';
 
@@ -64,14 +65,6 @@ function buildTestSummary(t?: {
   return parts.join(',');
 }
 
-function getRole(session: any): string {
-  return String(session?.user?.role ?? session?.role ?? '').toUpperCase();
-}
-
-function getLabId(session: any): string | null {
-  return (session?.labId as string) || (session?.user?.labId as string) || null;
-}
-
 /* ----------------------------------------------------------------------- */
 /* GET /api/appointments/outer-assignments?labId=&dateFrom=YYYY-MM-DD&dateTo=YYYY-MM-DD&visitType=CENTER|HOME&serviceType=OUTER|LOCAL&vendorId= */
 /* ----------------------------------------------------------------------- */
@@ -82,8 +75,7 @@ export async function GET(req: Request) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
-    const role = getRole(session);
-    const sessionLabId = getLabId(session);
+    const allowedLabIds = getAccessibleLabIds(session);
 
     const { searchParams } = new URL(req.url);
     const labIdParam = (searchParams.get('labId') || '').trim();
@@ -93,14 +85,8 @@ export async function GET(req: Request) {
     const serviceType = normalizeServiceType(searchParams.get('serviceType'));
     const vendorId = (searchParams.get('vendorId') || '').trim();
 
-    const isSuperAdmin = role === 'SUPER_ADMIN';
-
-    let effectiveLabId: string | null = null;
-    if (isSuperAdmin) {
-      effectiveLabId = labIdParam ? labIdParam : null;
-    } else {
-      effectiveLabId = sessionLabId;
-    }
+    const isAllLabsView = allowedLabIds === null || allowedLabIds.length !== 1;
+    const effectiveLabId = labIdParam || (allowedLabIds?.length === 1 ? allowedLabIds[0] : null);
 
     const where: any = {
       isActive: 1,
@@ -116,7 +102,7 @@ export async function GET(req: Request) {
       },
     };
 
-    if (effectiveLabId) where.labId = effectiveLabId;
+    Object.assign(where, labScopeWhere(session, labIdParam || null));
     if (vendorId) where.vendorId = vendorId;
 
     if (serviceType) {
@@ -237,7 +223,7 @@ export async function GET(req: Request) {
 
     return NextResponse.json(
       {
-        mode: isSuperAdmin ? 'ALL_LABS' : 'SINGLE_LAB',
+        mode: isAllLabsView ? 'ALL_LABS' : 'SINGLE_LAB',
         labId: effectiveLabId,
         users,
         rows,
@@ -264,10 +250,6 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
-    const role = getRole(session);
-    const sessionLabId = getLabId(session);
-    const isSuperAdmin = role === 'SUPER_ADMIN';
-
     const body = await req.json().catch(() => ({}));
     const items = Array.isArray(body?.items) ? body.items : [];
 
@@ -293,16 +275,7 @@ export async function POST(req: Request) {
     const updates = items.map((it: any) => {
       const where: any = { id: String(it.id), isActive: 1 };
 
-      if (!isSuperAdmin) {
-        if (!sessionLabId) {
-          // Do not allow a non-admin session without a lab to update appointments.
-          where.labId = '__NO_MATCHING_LAB__';
-        } else {
-          where.labId = sessionLabId;
-        }
-      } else if (body?.labId) {
-        where.labId = String(body.labId);
-      }
+      Object.assign(where, labScopeWhere(session, body?.labId ? String(body.labId) : null));
 
       const assignedToId = typeof it.assignedToId === 'string' ? it.assignedToId.trim() : '';
       const data: any = assignedToId

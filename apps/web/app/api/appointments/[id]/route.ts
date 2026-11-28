@@ -2,6 +2,7 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '../../../../lib/db';
 import { auth } from '../../../../lib/auth';
+import { canAccessLab, labScopeWhere } from '../../../../lib/labAccess';
 
 function parseDateOnlyStart(v?: string | null) {
 	if (!v) return null;
@@ -26,18 +27,19 @@ function toNumberOrNull(v: any): number | null {
 export async function PUT(req: Request, { params }: { params: { id: string } }) {
 	try {
 		const session = await auth();
-		const sessionLabId = (session as any)?.labId as string | undefined;
+		if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
 		const id = params.id;
 		if (!id) return NextResponse.json({ error: 'Missing id' }, { status: 400 });
 
 		const body = await req.json().catch(() => ({}));
 
-		// Scope by lab if session has labId
 		const existing = await prisma.appointment.findFirst({
-			where: { id, ...(sessionLabId ? { labId: sessionLabId } : {}), isActive: 1 },
+			where: { id, ...labScopeWhere(session), isActive: 1 },
 		});
 		if (!existing) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+		const targetLabId = body.labId ?? existing.labId;
+		if (!canAccessLab(session, targetLabId)) return NextResponse.json({ error: 'You do not have access to the selected Lab.' }, { status: 403 });
 
 		const resolvedVendorId = body.vendorId || body.insuranceVendorId || existing.vendorId;
 
@@ -61,7 +63,7 @@ export async function PUT(req: Request, { params }: { params: { id: string } }) 
 
 				vendorId: resolvedVendorId ?? existing.vendorId,
 				insuranceCompanyId: body.insuranceCompanyId ?? existing.insuranceCompanyId,
-				labId: (body.labId ?? (sessionLabId || existing.labId)),
+				labId: targetLabId,
 
 				clientName: (body.clientName ?? body.patientName ?? existing.clientName),
 				clientRef: body.clientRef ?? existing.clientRef,
@@ -98,10 +100,10 @@ export async function PUT(req: Request, { params }: { params: { id: string } }) 
 export async function DELETE(_req: Request, { params }: { params: { id: string } }) {
 	try {
 		const session = await auth();
-		const sessionLabId = (session as any)?.labId as string | undefined;
+		if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
 		const existing = await prisma.appointment.findFirst({
-			where: { id: params.id, ...(sessionLabId ? { labId: sessionLabId } : {}), isActive: 1 },
+			where: { id: params.id, ...labScopeWhere(session), isActive: 1 },
 			select: { id: true },
 		});
 		if (!existing) return NextResponse.json({ error: 'Not found' }, { status: 404 });

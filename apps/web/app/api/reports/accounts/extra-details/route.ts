@@ -1,6 +1,8 @@
 // app/api/accounts/extra-details/route.ts
 import { NextResponse } from 'next/server';
 import { prisma } from '../../../../../lib/db';
+import { auth } from '../../../../../lib/auth';
+import { labScopeWhere } from '../../../../../lib/labAccess';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -12,13 +14,15 @@ function toYmd(d: Date) {
 
 export async function POST(req: Request) {
 	try {
+		const session = await auth();
+		if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 		const { ids } = await req.json();
 		if (!Array.isArray(ids) || ids.length === 0) {
 			return NextResponse.json({ items: [] });
 		}
 
 		const rows = await prisma.appointment.findMany({
-			where: { id: { in: ids }, isActive: 1 },
+			where: { id: { in: ids }, isActive: 1, ...labScopeWhere(session) },
 			orderBy: { apptAt: 'desc' },
 			select: {
 				id: true,

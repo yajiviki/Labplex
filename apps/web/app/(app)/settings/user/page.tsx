@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { ChevronUp, ChevronDown, Search, Trash2, Users as UsersIcon, Copy, CheckCircle2, Eye, EyeOff, X } from 'lucide-react';
+import { ChevronUp, ChevronDown, Search, Trash2, Users as UsersIcon, Copy, CheckCircle2, Eye, EyeOff, X, KeyRound } from 'lucide-react';
 
 type UserRow = {
 	id: string;
@@ -12,10 +12,12 @@ type UserRow = {
 	address: string | null;
 	employeeId: string | null; // mapped from backend userId
 	createdAt: string;
+	labId?: string;
+	assignedLabIds?: string[];
 	lab?: { labCode: string; name: string } | null;
 };
 
-type LabRow = { labCode: string; name: string };
+type LabRow = { id: string; labCode: string; name: string };
 
 type SortKey = keyof Pick<UserRow, 'employeeId' | 'name' | 'phone' | 'role' | 'createdAt'>;
 type SortDir = 'asc' | 'desc';
@@ -47,7 +49,7 @@ export default function ManageUsersPage() {
 	const [phone, setPhone] = useState('');
 	const [role, setRole] = useState<'USER' | 'ADMIN' | 'SUPER_ADMIN' | ''>('');
 	const [email, setEmail] = useState('');
-	const [labCode, setLabCode] = useState<string>(''); // << use labCode
+	const [assignedLabIds, setAssignedLabIds] = useState<string[]>([]);
 
 	// Messages
 	const [formErr, setFormErr] = useState<string | null>(null);
@@ -70,6 +72,69 @@ export default function ManageUsersPage() {
 	const [modalPassword, setModalPassword] = useState<string>('');
 	const [modalUserId, setModalUserId] = useState<string>('');
 	const [modalUserName, setModalUserName] = useState<string>('');
+
+	// Change a user's password
+	const [passwordUser, setPasswordUser] = useState<UserRow | null>(null);
+	const [newPassword, setNewPassword] = useState('');
+	const [confirmPassword, setConfirmPassword] = useState('');
+	const [passwordErr, setPasswordErr] = useState<string | null>(null);
+	const [passwordOk, setPasswordOk] = useState<string | null>(null);
+	const [passwordSaving, setPasswordSaving] = useState(false);
+	const [showNewPassword, setShowNewPassword] = useState(false);
+	const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+
+	function openChangePassword(u: UserRow) {
+		setPasswordUser(u);
+		setNewPassword('');
+		setConfirmPassword('');
+		setPasswordErr(null);
+		setPasswordOk(null);
+		setShowNewPassword(false);
+		setShowConfirmPassword(false);
+	}
+
+	function closeChangePassword() {
+		if (passwordSaving) return;
+		setPasswordUser(null);
+		setPasswordErr(null);
+		setPasswordOk(null);
+	}
+
+	async function submitChangePassword(e: React.FormEvent) {
+		e.preventDefault();
+		setPasswordErr(null);
+		setPasswordOk(null);
+		if (!passwordUser) return;
+		if (newPassword !== confirmPassword) {
+			setPasswordErr('Passwords do not match.');
+			return;
+		}
+		if (!/^(?=.*[A-Za-z])(?=.*\d).{8,}$/.test(newPassword)) {
+			setPasswordErr('Password must be at least 8 characters and include a letter and a number.');
+			return;
+		}
+
+		setPasswordSaving(true);
+		try {
+			const res = await fetch('/api/auth/change-password', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ targetUserId: passwordUser.id, newPassword }),
+			});
+			const data = await res.json().catch(() => ({}));
+			if (!res.ok) {
+				setPasswordErr(data?.error || 'Failed to change password.');
+				return;
+			}
+			setPasswordOk(`Password changed for ${passwordUser.name || passwordUser.employeeId || 'user'}.`);
+			setNewPassword('');
+			setConfirmPassword('');
+		} catch (err: any) {
+			setPasswordErr(err?.message || 'Network error.');
+		} finally {
+			setPasswordSaving(false);
+		}
+	}
 
 	async function load() {
 		setLoading(true);
@@ -107,7 +172,7 @@ export default function ManageUsersPage() {
 	function resetForm() {
 		setEditingId(null);
 		setName(''); setDob(''); setAddress(''); setPhone('');
-		setRole(''); setEmail(''); setLabCode('');
+		setRole(''); setEmail(''); setAssignedLabIds([]);
 		setFormErr(null); setFormOk(null);
 	}
 
@@ -116,7 +181,7 @@ export default function ManageUsersPage() {
 		setFormErr(null); setFormOk(null);
 
 		const normalizedPhone = (phone || '').replace(/\D+/g, '');
-		if (!labCode) { setFormErr('Please select Lab.'); return; }
+		if (!assignedLabIds.length) { setFormErr('Please select at least one Lab.'); return; }
 		if (!name.trim() || !normalizedPhone || !role) { setFormErr('Please fill Name, Mobile and Role.'); return; }
 		if (normalizedPhone.length < 10 || normalizedPhone.length > 15) { setFormErr('Please enter a valid Mobile number (10–15 digits).'); return; }
 		const allowed = new Set(['USER', 'ADMIN', 'SUPER_ADMIN']);
@@ -129,7 +194,7 @@ export default function ManageUsersPage() {
 			dob: dob ? new Date(dob).toISOString() : null,
 			address: address.trim() || null,
 			email: email.trim() || null,
-			labCode, // << send labCode, not labId
+			labIds: assignedLabIds,
 		};
 
 		try {
@@ -166,7 +231,7 @@ export default function ManageUsersPage() {
 		setPhone(u.phone || '');
 		setRole(((u.role || '') as any) || '');
 		setEmail('');
-		setLabCode(u.lab?.labCode || ''); // << use labCode
+		setAssignedLabIds(u.assignedLabIds?.length ? u.assignedLabIds : (u.labId ? [u.labId] : []));
 		setFormErr(null); setFormOk(null);
 	}
 
@@ -253,14 +318,17 @@ export default function ManageUsersPage() {
 							<input className="w-full border rounded px-3 py-2 bg-gray-50" value={previewEmployeeId || ''} readOnly />
 						</div>
 
-						<div>
-							<label className="block text-sm mb-1">Lab Code</label>
-							<select className="w-full border rounded px-3 py-2" value={labCode} onChange={(e) => setLabCode(e.target.value)}>
-								<option value="">Select Lab</option>
+						<div className="md:col-span-2">
+							<label className="block text-sm mb-1">Assigned Labs *</label>
+							<div className="max-h-36 space-y-1 overflow-y-auto rounded border p-2">
 								{labs.map((lab) => (
-									<option key={lab.labCode} value={lab.labCode}>{lab.name}</option>
+									<label key={lab.id} className="flex items-center gap-2 text-sm">
+										<input type="checkbox" checked={assignedLabIds.includes(lab.id)} onChange={(e) => setAssignedLabIds((current) => e.target.checked ? [...current, lab.id] : current.filter((id) => id !== lab.id))} />
+										<span>{lab.name} ({lab.labCode})</span>
+									</label>
 								))}
-							</select>
+								{!labs.length && <span className="text-xs text-gray-500">No labs available.</span>}
+							</div>
 						</div>
 
 						<div>
@@ -292,6 +360,11 @@ export default function ManageUsersPage() {
 								<option value="SUPER_ADMIN">Super Admin</option>
 							</select>
 						</div>
+						{role === 'USER' && (
+							<div className="md:col-span-2 rounded border border-blue-100 bg-blue-50 px-3 py-2 text-xs text-blue-900">
+								User access includes Dashboard, TPA/DR/OP Appointments, Billing, Accounts Report, and Change Password.
+							</div>
+						)}
 
 						<div className="md:col-span-2">
 							<label className="block text-sm mb-1">Email (optional)</label>
@@ -333,14 +406,15 @@ export default function ManageUsersPage() {
 									<Col k="name" label="Name" />
 									<Col k="phone" label="Mobile" />
 									<Col k="role" label="Role" />
-									<th className="px-3 py-2 text-left text-sm font-semibold text-gray-700">Lab Code</th>
+										<th className="px-3 py-2 text-left text-sm font-semibold text-gray-700">Labs</th>
+									<th className="px-3 py-2 text-left text-sm font-semibold text-gray-700">Actions</th>
 								</tr>
 							</thead>
 							<tbody>
 								{loading ? (
-									<tr><td colSpan={7} className="px-3 py-4 text-center text-sm text-gray-500">Loading…</td></tr>
+										<tr><td colSpan={7} className="px-3 py-4 text-center text-sm text-gray-500">Loading…</td></tr>
 								) : filtered.length === 0 ? (
-									<tr><td colSpan={7} className="px-3 py-4 text-center text-sm text-gray-500">No users found</td></tr>
+										<tr><td colSpan={7} className="px-3 py-4 text-center text-sm text-gray-500">No users found</td></tr>
 								) : (
 									filtered.map((u) => {
 										const isChecked = selected.has(u.id);
@@ -357,7 +431,12 @@ export default function ManageUsersPage() {
 												</td>
 												<td className="px-3 py-2 text-sm">{u.phone}</td>
 												<td className="px-3 py-2 text-sm">{u.role}</td>
-												<td className="px-3 py-2 text-sm">{u.lab?.name || ''}</td>
+												<td className="px-3 py-2 text-sm">{(u.assignedLabIds?.length ? u.assignedLabIds : (u.labId ? [u.labId] : [])).map((id) => labs.find((lab) => lab.id === id)?.labCode || id).join(', ')}</td>
+												<td className="px-3 py-2 text-sm">
+													<button type="button" onClick={() => openChangePassword(u)} className="inline-flex items-center gap-1 rounded border px-2 py-1 text-xs hover:bg-gray-100" title={`Change password for ${u.name || u.employeeId || 'user'}`}>
+														<KeyRound className="h-3.5 w-3.5" /> Change password
+													</button>
+												</td>
 											</tr>
 										);
 									})
@@ -369,6 +448,51 @@ export default function ManageUsersPage() {
 					{listErr && <div className="mt-3 text-sm text-red-600">{listErr}</div>}
 				</div>
 			</div>
+
+			{/* Change user password modal */}
+			{passwordUser && (
+				<div className="fixed inset-0 z-50" role="dialog" aria-modal="true" aria-labelledby="change-user-password-title">
+					<div className="absolute inset-0 bg-black/40" onClick={closeChangePassword} />
+					<div className="absolute inset-0 flex items-center justify-center p-4">
+						<form onSubmit={submitChangePassword} className="relative w-full max-w-md rounded-2xl border bg-white shadow-xl">
+							<div className="flex items-center justify-between border-b px-4 py-3">
+								<div id="change-user-password-title" className="font-semibold">Change Password</div>
+								<button type="button" onClick={closeChangePassword} className="rounded p-1 hover:bg-gray-100" aria-label="Close" disabled={passwordSaving}>
+									<X className="h-5 w-5" />
+								</button>
+							</div>
+							<div className="space-y-3 px-4 py-4">
+								<p className="text-sm text-gray-600">Set a new password for <span className="font-medium text-gray-900">{passwordUser.name || passwordUser.employeeId}</span>.</p>
+								<div>
+									<label htmlFor="user-new-password" className="mb-1 block text-sm">New password</label>
+									<div className="flex gap-2">
+										<input id="user-new-password" type={showNewPassword ? 'text' : 'password'} autoComplete="new-password" className="min-w-0 flex-1 rounded border px-3 py-2" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} disabled={passwordSaving} />
+										<button type="button" className="rounded border px-3" onClick={() => setShowNewPassword(!showNewPassword)} aria-label={showNewPassword ? 'Hide new password' : 'Show new password'}>
+											{showNewPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+										</button>
+									</div>
+								</div>
+								<div>
+									<label htmlFor="user-confirm-password" className="mb-1 block text-sm">Confirm new password</label>
+									<div className="flex gap-2">
+										<input id="user-confirm-password" type={showConfirmPassword ? 'text' : 'password'} autoComplete="new-password" className="min-w-0 flex-1 rounded border px-3 py-2" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} disabled={passwordSaving} />
+										<button type="button" className="rounded border px-3" onClick={() => setShowConfirmPassword(!showConfirmPassword)} aria-label={showConfirmPassword ? 'Hide confirmation' : 'Show confirmation'}>
+											{showConfirmPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+										</button>
+									</div>
+								</div>
+								<p className="text-xs text-gray-500">Use at least 8 characters with at least one letter and one number.</p>
+								{passwordErr && <p role="alert" className="text-sm text-red-600">{passwordErr}</p>}
+								{passwordOk && <p role="status" className="text-sm text-green-700">{passwordOk}</p>}
+							</div>
+							<div className="flex justify-end gap-2 border-t px-4 py-3">
+								<button type="button" onClick={closeChangePassword} className="rounded border px-4 py-2" disabled={passwordSaving}>{passwordOk ? 'Done' : 'Cancel'}</button>
+								<button type="submit" className="rounded bg-brand px-4 py-2 text-white disabled:opacity-60" disabled={passwordSaving || Boolean(passwordOk)}>{passwordSaving ? 'Updating…' : 'Update password'}</button>
+							</div>
+						</form>
+					</div>
+				</div>
+			)}
 
 			{/* Password Modal */}
 			{pwdModalOpen && (

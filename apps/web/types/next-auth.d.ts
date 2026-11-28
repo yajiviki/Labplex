@@ -9,6 +9,7 @@ declare module 'next-auth' {
 			name?: string | null;
 			role?: string | null;
 			labId?: string | null;
+			labIds?: string[];
 			labCode?: string | null;
 		} & DefaultSession['user'];
 	}
@@ -21,6 +22,7 @@ declare module 'next-auth/jwt' {
 		name?: string;
 		role?: string;
 		labId?: string;
+		labIds?: string[];
 		labCode?: string | null;
 	}
 }

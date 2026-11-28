@@ -1,5 +1,7 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '../../../../../lib/db';
+import { auth } from '../../../../../lib/auth';
+import { labScopeWhere } from '../../../../../lib/labAccess';
 import ExcelJS from 'exceljs';
 
 export const runtime = 'nodejs';
@@ -91,6 +93,8 @@ type ExportRow = {
 
 export async function POST(req: Request) {
 	try {
+		const session = await auth();
+		if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 		const { labId, vendorId, from, to } = await req.json();
 
 		const fromDate = parseDateFlexible(from);
@@ -106,9 +110,8 @@ export async function POST(req: Request) {
 			isActive: 1,
 			apptAt: { gte: fromDate, lte: toDate },
 			status: { in: COMPLETED_STATUSES },
+			...labScopeWhere(session, labId),
 		};
-
-		if (labId) whereBase.labId = labId;
 		if (vendorId) whereBase.vendorId = vendorId;
 
 		const rows = await prisma.appointment.findMany({

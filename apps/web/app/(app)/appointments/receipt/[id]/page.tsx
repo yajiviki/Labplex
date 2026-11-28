@@ -1,5 +1,7 @@
 import { notFound } from 'next/navigation';
 import { prisma } from '../../../../../lib/db';
+import { auth } from '../../../../../lib/auth';
+import { labScopeWhere } from '../../../../../lib/labAccess';
 
 
 export const dynamic = 'force-dynamic';
@@ -66,10 +68,12 @@ function rupeesInWords(n: number) {
 }
 
 export default async function AppointmentReceiptPage({ params }: { params: { id: string } }) {
+	const session = await auth();
+	if (!session) notFound();
 	const id = params.id;
 
-	const a = await prisma.appointment.findUnique({
-		where: { id },
+	const a = await prisma.appointment.findFirst({
+		where: { id, ...labScopeWhere(session), isActive: 1 },
 		select: {
 			id: true,
 			apptAt: true,

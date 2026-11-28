@@ -29,6 +29,7 @@ export async function GET(_: Request, { params }: { params: { id: string } }) {
 				createdAt: true,
 				updatedAt: true,
 				labId: true,
+				assignedLabIds: true,
 				lab: { select: { labCode: true, name: true } },
 			},
 		});
@@ -48,11 +49,18 @@ export async function PUT(req: Request, { params }: { params: { id: string } }) 
 		if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
 		const body = await req.json().catch(() => ({}));
-		const { name, phone, role, dob, address, email, labCode } = body;
+		const { name, phone, role, dob, address, email } = body;
+		const requestedLabIds = Array.isArray(body.labIds)
+			? Array.from(new Set(body.labIds.map((id: unknown) => String(id).trim()).filter(Boolean)))
+			: [];
+		if (!requestedLabIds.length && body.labCode?.trim()) {
+			const legacyLab = await prisma.lab.findUnique({ where: { labCode: body.labCode.trim() }, select: { id: true } });
+			if (legacyLab) requestedLabIds.push(legacyLab.id);
+		}
 
 		// Validate minimal fields (your form sends all)
 		const phoneDigits = String(phone || '').replace(/\D+/g, '');
-		if (!labCode?.trim()) return NextResponse.json({ error: 'Please select Lab.' }, { status: 400 });
+		if (!requestedLabIds.length) return NextResponse.json({ error: 'Please select at least one Lab.' }, { status: 400 });
 		if (!name?.trim() || !phoneDigits || !role)
 			return NextResponse.json({ error: 'Please fill Name, Mobile and Role.' }, { status: 400 });
 		if (phoneDigits.length < 10 || phoneDigits.length > 15)
@@ -60,12 +68,14 @@ export async function PUT(req: Request, { params }: { params: { id: string } }) 
 		if (!ROLE_WHITELIST.has(role))
 			return NextResponse.json({ error: 'Invalid role.' }, { status: 400 });
 
-		// Resolve lab by code
-		const targetLab = await prisma.lab.findUnique({
-			where: { labCode: labCode.trim() },
-			select: { id: true, labCode: true, name: true },
+		const selectedLabs = await prisma.lab.findMany({
+			where: { id: { in: requestedLabIds }, isActive: 1 },
+			select: { id: true },
 		});
-		if (!targetLab) return NextResponse.json({ error: 'Selected Lab Code does not exist.' }, { status: 400 });
+		if (selectedLabs.length !== requestedLabIds.length) {
+			return NextResponse.json({ error: 'One or more selected Labs do not exist or are inactive.' }, { status: 400 });
+		}
+		const primaryLabId = requestedLabIds[0];
 
 		// Load current user
 		const current = await prisma.user.findUnique({
@@ -75,23 +85,11 @@ export async function PUT(req: Request, { params }: { params: { id: string } }) 
 		if (!current) return NextResponse.json({ error: 'Not found' }, { status: 404 });
 
 		// If moving to a different lab, ensure (labId,userId) uniqueness won’t clash
-		if (current.labId !== targetLab.id) {
-			const conflict = await prisma.user.findFirst({
-				where: { labId: targetLab.id, userId: current.userId, NOT: { id: current.id } },
-				select: { id: true },
-			});
-			if (conflict) {
-				return NextResponse.json(
-					{ error: `User ID ${current.userId} already exists in ${targetLab.labCode}.` },
-					{ status: 409 },
-				);
-			}
-		}
-
 		const updated = await prisma.user.update({
 			where: { id: params.id },
 			data: {
-				labId: targetLab.id,
+				labId: primaryLabId,
+				assignedLabIds: requestedLabIds,
 				name: name.trim(),
 				phone: phoneDigits,
 				role,
@@ -109,6 +107,8 @@ export async function PUT(req: Request, { params }: { params: { id: string } }) 
 				dob: true,
 				address: true,
 				createdAt: true,
+				labId: true,
+				assignedLabIds: true,
 				lab: { select: { labCode: true, name: true } },
 			},
 		});

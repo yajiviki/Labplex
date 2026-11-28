@@ -52,6 +52,7 @@ export async function GET() {
 				email: true,
 				createdAt: true,
 				labId: true,
+				assignedLabIds: true,
 				lab: { select: { labCode: true, name: true } },
 			},
 		});
@@ -63,26 +64,31 @@ export async function GET() {
 }
 
 /* ================= POST /api/users ================= */
-/** Body: { name, phone, role, dob?, address?, email?, labCode } */
+/** Body: { name, phone, role, dob?, address?, email?, labIds } */
 export async function POST(req: Request) {
 	try {
 		const session = await auth();
 		if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
 		const body = await req.json().catch(() => ({}));
-		const { name, phone, role, dob, address, email, labCode } = body;
-
-		if (!labCode?.trim()) {
-			return NextResponse.json({ error: 'Please select a Lab.' }, { status: 400 });
+		const { name, phone, role, dob, address, email } = body;
+		const requestedLabIds = Array.isArray(body.labIds)
+			? Array.from(new Set(body.labIds.map((id: unknown) => String(id).trim()).filter(Boolean)))
+			: [];
+		if (!requestedLabIds.length && body.labCode?.trim()) {
+			const legacyLab = await prisma.lab.findUnique({ where: { labCode: body.labCode.trim() }, select: { id: true } });
+			if (legacyLab) requestedLabIds.push(legacyLab.id);
 		}
+		if (!requestedLabIds.length) return NextResponse.json({ error: 'Please select at least one Lab.' }, { status: 400 });
 
-		const lab = await prisma.lab.findUnique({
-			where: { labCode: labCode.trim() },
-			select: { id: true, labCode: true, name: true },
+		const selectedLabs = await prisma.lab.findMany({
+			where: { id: { in: requestedLabIds }, isActive: 1 },
+			select: { id: true },
 		});
-		if (!lab) {
-			return NextResponse.json({ error: 'Selected Lab Code does not exist.' }, { status: 400 });
+		if (selectedLabs.length !== requestedLabIds.length) {
+			return NextResponse.json({ error: 'One or more selected Labs do not exist or are inactive.' }, { status: 400 });
 		}
+		const primaryLabId = requestedLabIds[0];
 
 		const phoneDigits = String(phone || '').replace(/\D+/g, '');
 		if (!name?.trim() || !phoneDigits || !role) {
@@ -106,7 +112,8 @@ export async function POST(req: Request) {
 
 					const user = await tx.user.create({
 						data: {
-							labId: lab.id,
+							labId: primaryLabId,
+							assignedLabIds: requestedLabIds,
 							userId: nextId, // U0001... (global)
 							name: name.trim(),
 							phone: phoneDigits,
@@ -125,6 +132,8 @@ export async function POST(req: Request) {
 							role: true,
 							email: true,
 							createdAt: true,
+							labId: true,
+							assignedLabIds: true,
 							lab: { select: { labCode: true, name: true } },
 						},
 					});

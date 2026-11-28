@@ -1,6 +1,8 @@
 // app/api/accounts/extra-pivot/route.ts
 import { NextResponse } from 'next/server';
 import { prisma } from '../../../../../lib/db';
+import { auth } from '../../../../../lib/auth';
+import { labScopeWhere } from '../../../../../lib/labAccess';
 
 
 export const runtime = 'nodejs';
@@ -21,11 +23,12 @@ function prevMonthBounds(d = new Date()) {
 
 export async function POST(req: Request) {
 	try {
+		const session = await auth();
+		if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 		const { insuranceCompanyId, labId, vendorId } = await req.json().catch(() => ({}));
 
-		const filterBase: any = { isActive: 1 };
+		const filterBase: any = { isActive: 1, ...labScopeWhere(session, labId) };
 		if (insuranceCompanyId) filterBase.insuranceCompanyId = insuranceCompanyId;
-		if (labId) filterBase.labId = labId;
 		if (vendorId) filterBase.vendorId = vendorId;
 
 		// "Outer case" interpreted as serviceType = 'Outer'

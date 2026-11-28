@@ -1,6 +1,8 @@
 // app/api/billing/route.ts
 import { NextResponse } from 'next/server';
 import { prisma } from '../../../lib/db';
+import { auth } from '../../../lib/auth';
+import { canAccessLab, labScopeWhere } from '../../../lib/labAccess';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -16,6 +18,8 @@ function endOfDay(d: Date) { return new Date(d.getFullYear(), d.getMonth(), d.ge
 
 export async function GET(req: Request) {
 	try {
+		const session = await auth();
+		if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 		const url = new URL(req.url);
 		const from = url.searchParams.get('from');
 		const to = url.searchParams.get('to');
@@ -35,7 +39,7 @@ export async function GET(req: Request) {
 		const where: any = {
 			paidDate: { gte: fromDate, lte: toDate },
 		};
-		if (labId) where.labId = labId;
+		Object.assign(where, labScopeWhere(session, labId));
 		if (vendorId) where.vendorId = vendorId;
 		if (status) where.status = status;
 
@@ -82,6 +86,8 @@ export async function GET(req: Request) {
 
 export async function POST(req: Request) {
 	try {
+		const session = await auth();
+		if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 		const body = await req.json().catch(() => ({}));
 		const labId = String(body?.labId || '').trim();
 		const vendorId = String(body?.vendorId || '').trim();
@@ -93,6 +99,7 @@ export async function POST(req: Request) {
 		if (!labId || !vendorId || !paidDateStr || !Number.isFinite(amount)) {
 			return NextResponse.json({ error: 'Missing/invalid fields.' }, { status: 400 });
 		}
+		if (!canAccessLab(session, labId)) return NextResponse.json({ error: 'You do not have access to the selected Lab.' }, { status: 403 });
 		const d = parseYmd(paidDateStr);
 		if (!d) return NextResponse.json({ error: 'Invalid paid date' }, { status: 400 });
 

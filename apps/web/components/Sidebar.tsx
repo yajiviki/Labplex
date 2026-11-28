@@ -75,11 +75,18 @@ export default function Sidebar({
 	const isActive = (href: string) =>
 		pathname === href || pathname.startsWith(href + '/');
 
-	const canSeeAppointments = role === 'STAFF' || role === 'ADMIN' || role === 'SUPER_ADMIN';
-	const canSeeBilling = role === 'STAFF' || role === 'ADMIN' || role === 'SUPER_ADMIN';
+	const isUserRole = role === 'USER';
+	const canSeeAppointments = isUserRole || role === 'STAFF' || role === 'ADMIN' || role === 'SUPER_ADMIN';
+	const canSeeBilling = isUserRole || role === 'STAFF' || role === 'ADMIN' || role === 'SUPER_ADMIN';
 	const canSeeAnalytics = role === 'STAFF' || role === 'ADMIN' || role === 'SUPER_ADMIN';
 	const canSeeSettings = role === 'ADMIN' || role === 'SUPER_ADMIN';
-	const isPatientUser = role === 'USER';
+	const isPatientUser = isUserRole;
+	const visibleAppointmentChildren = isUserRole
+		? appointmentChildren.filter((item) => item.href === '/appointments')
+		: appointmentChildren;
+	const visibleReportsChildren = isUserRole
+		? reportsChildren.filter((item) => item.href === '/reports/accounts')
+		: reportsChildren;
 
 	const settingsChildren = canSeeSettings
 		? settingsChildrenFull
@@ -148,7 +155,7 @@ export default function Sidebar({
 										appointmentsOpen ? 'max-h-80' : 'max-h-0'
 									)}
 								>
-									{appointmentChildren.map(({ href, icon: Icon, label }) => {
+									{visibleAppointmentChildren.map(({ href, icon: Icon, label }) => {
 										const active = isActive(href);
 										return (
 											<li key={href}>
@@ -204,7 +211,7 @@ export default function Sidebar({
 									reportsOpen ? 'max-h-64' : 'max-h-0'
 								)}
 							>
-								{reportsChildren.map(({ href, icon: Icon, label }) => {
+								{visibleReportsChildren.map(({ href, icon: Icon, label }) => {
 									const active = isActive(href);
 									return (
 										<li key={href}>

@@ -49,7 +49,8 @@ export async function POST(req: Request) {
 		}
 
 		// Determine which user is being updated
-		const userIdToUpdate: string = (targetUserId && canManageAll(role)) ? String(targetUserId) : sessionUserId;
+		const isAdminTargetChange = Boolean(targetUserId && canManageAll(role));
+		const userIdToUpdate: string = isAdminTargetChange ? String(targetUserId) : sessionUserId;
 
 		// Load user
 		const user = await prisma.user.findUnique({
@@ -58,16 +59,15 @@ export async function POST(req: Request) {
 		});
 		if (!user) return NextResponse.json({ error: 'User not found' }, { status: 404 });
 
-		// If admin is changing someone else's password, skip currentPassword check.
-		// If changing own password (or not admin), verify currentPassword.
+		// Explicit admin target changes skip currentPassword, including when the admin targets their own account.
 		const changingSomeoneElse = userIdToUpdate !== sessionUserId;
-		if (!changingSomeoneElse) {
+		if (!isAdminTargetChange) {
 			if (!currentPassword) {
 				return NextResponse.json({ error: 'currentPassword is required' }, { status: 400 });
 			}
 			const ok = await bcrypt.compare(currentPassword, user.password);
 			if (!ok) return NextResponse.json({ error: 'Current password is incorrect' }, { status: 400 });
-		} else {
+		} else if (changingSomeoneElse) {
 			// Only admins can change others
 			if (!canManageAll(role)) {
 				return NextResponse.json({ error: 'Forbidden' }, { status: 403 });

@@ -30,7 +30,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
 					where: { userId },
 					select: {
 						id: true, userId: true, name: true, role: true, password: true,
-						labId: true, lab: { select: { labCode: true, name: true } },
+						labId: true, assignedLabIds: true, lab: { select: { labCode: true, name: true } },
 						isActive: true,
 					},
 				});
@@ -45,6 +45,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
 					name: user.name,
 					role: user.role,
 					labId: user.labId,
+					labIds: user.assignedLabIds.length ? user.assignedLabIds : [user.labId],
 					labCode: user.lab?.labCode ?? null,
 				} as any;
 			},
@@ -58,6 +59,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
 				token.name = (user as any).name;
 				token.role = (user as any).role;
 				token.labId = (user as any).labId;
+				token.labIds = (user as any).labIds ?? [(user as any).labId];
 				token.labCode = (user as any).labCode ?? null;
 			}
 			return token;
@@ -69,6 +71,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
 				name: (token.name as string) ?? null,
 				role: (token.role as string) ?? null,
 				labId: (token.labId as string) ?? null,
+				labIds: (token.labIds as string[]) ?? (token.labId ? [token.labId as string] : []),
 				labCode: (token.labCode as string) ?? null,
 			} as any;
 			return session;

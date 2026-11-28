@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '../../../lib/db';
 import { auth } from '../../../lib/auth';
+import { getAccessibleLabIds } from '../../../lib/labAccess';
 
 export const dynamic = 'force-dynamic';
 
@@ -24,8 +25,11 @@ async function nextLabCode() {
 // GET labs + vendors
 export async function GET() {
 	try {
+		const session = await auth();
+		if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+		const allowedLabIds = getAccessibleLabIds(session);
 		const labs = await prisma.lab.findMany({
-			where: { isActive: 1 },
+			where: { isActive: 1, ...(allowedLabIds ? { id: { in: allowedLabIds } } : {}) },
 			orderBy: { createdAt: 'desc' },
 			select: {
 				id: true, labCode: true, name: true, nickName: true,

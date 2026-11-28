@@ -1,5 +1,7 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '../../../../lib/db';
+import { auth } from '../../../../lib/auth';
+import { labScopeWhere } from '../../../../lib/labAccess';
 
 
 export const runtime = 'nodejs';
@@ -28,6 +30,8 @@ type Kind = 'today' | 'upcoming' | 'uploadPending';
 
 export async function POST(req: Request) {
 	try {
+		const session = await auth();
+		if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 		const { kind, labId, from, to } = await req.json() as {
 			kind: Kind; labId?: string | null; from: string; to: string;
 		};
@@ -39,8 +43,7 @@ export async function POST(req: Request) {
 		}
 		const toDate = endOfDay(toStart);
 
-		const whereBase: any = { ...ACTIVE };
-		if (labId) whereBase.labId = labId;
+		const whereBase: any = { ...ACTIVE, ...labScopeWhere(session, labId) };
 
 		let where: any = {};
 		const now = new Date();
