@@ -1277,16 +1277,16 @@ export default function AppointmentsPage() {
 		doc.save(fileName);
 	}
 
-	// ─── NEW: Export Outer Home Visit Appointment Schedule to Excel ───────────
+	// Export Local and Outer Home Visit Appointment Schedule to Excel
 	async function exportScheduleToExcel(sourceRows: Appointment[]) {
-		// Filter to Outer service type + Home visit type only
-		const scheduleRows = sourceRows.filter(r =>
-			(r.serviceType || '').trim().toLowerCase() === 'outer' &&
-			(r.visitType || '').trim().toUpperCase() === 'HOME',
-		);
+		const scheduleRows = sourceRows.filter(r => {
+			const serviceType = (r.serviceType || '').trim().toLowerCase();
+			return ['outer', 'local'].includes(serviceType) &&
+				(r.visitType || '').trim().toUpperCase() === 'HOME';
+		});
 
 		if (!scheduleRows.length) {
-			alert('No Outer Home Visit appointments found to export. Make sure your date range includes appointments with Service Type = Outer and Visit Type = Home.');
+			alert('No Local or Outer Home Visit appointments found to export. Check that your filters include Local or Outer service type and Home visits.');
 			return;
 		}
 
@@ -1342,7 +1342,7 @@ export default function AppointmentsPage() {
 			// ── Row 1: Title (merged across all columns) ──────────────────────
 			ws.mergeCells(1, 1, 1, totalCols);
 			const titleCell = ws.getCell('A1');
-			titleCell.value = `OUTER HOME VISIT APPOINTMENT SCHEDULE – ${labLabel}`;
+			titleCell.value = `LOCAL / OUTER HOME VISIT APPOINTMENT SCHEDULE – ${labLabel}`;
 			titleCell.font = { bold: true, size: 13 };
 			titleCell.alignment = { horizontal: 'center', vertical: 'middle' };
 			titleCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFFFFF' } };
@@ -1408,7 +1408,7 @@ export default function AppointmentsPage() {
 					formatDateOnly(a.apptAt),            // App.Date
 					a.clientName ?? '',                  // Client Name
 					ins?.nickName ?? '',                 // INS Name
-					vendor?.tpaName ?? '',               // TPA
+					vendor?.nickName ?? '',              // TPA nickname only
 					a.phone ?? '',                       // Mobile Number
 					genderAbbr,                          // Gender (F/M)
 					testCode,                            // Test
@@ -2019,7 +2019,7 @@ export default function AppointmentsPage() {
 							type="button"
 							className="inline-flex items-center gap-2 rounded border border-blue-300 bg-blue-50 px-3 py-1.5 text-sm text-blue-700 hover:bg-blue-100"
 							onClick={() => exportScheduleToExcel(filtered)}
-							title="Export Outer Home Visit Appointment Schedule (Outer + Home visits only)"
+							title="Export Local and Outer Home Visit appointments"
 						>
 							<FileDown className="h-4 w-4" />
 							Export Schedule
