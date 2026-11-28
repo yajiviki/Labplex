@@ -72,8 +72,12 @@ export async function POST(req: Request) {
 
 		const body = await req.json().catch(() => ({}));
 		const { name, phone, role, dob, address, email } = body;
-		const requestedLabIds = Array.isArray(body.labIds)
-			? Array.from(new Set(body.labIds.map((id: unknown) => String(id).trim()).filter(Boolean)))
+		const requestedLabIds: string[] = Array.isArray(body.labIds)
+			? Array.from(new Set<string>(
+				body.labIds
+					.map((id: unknown): string => String(id).trim())
+					.filter((id): id is string => id.length > 0)
+			))
 			: [];
 		if (!requestedLabIds.length && body.labCode?.trim()) {
 			const legacyLab = await prisma.lab.findUnique({ where: { labCode: body.labCode.trim() }, select: { id: true } });
