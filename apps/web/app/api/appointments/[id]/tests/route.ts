@@ -22,13 +22,14 @@ function normalizeBloodTest(v: unknown): 'No' | 'FB' | 'B' {
 	return 'No';
 }
 
-function normalizeAppForm(v: unknown): 'MER' | 'FMR' | 'ALL' | null {
+function normalizeAppForm(v: unknown): 'MER' | 'FMR' | 'ALL' | 'DIGITAL_MER' | null {
 	if (v == null) return null;
 	if (typeof v !== 'string') return null;
-	const s = v.trim().toUpperCase();
+	const s = v.trim().toUpperCase().replace(/[ -]+/g, '_');
 	if (s === 'MER') return 'MER';
 	if (s === 'FMR') return 'FMR';
 	if (s === 'ALL') return 'ALL';
+	if (s === 'DIGITAL_MER') return 'DIGITAL_MER';
 	return null;
 }
 
@@ -37,14 +38,18 @@ function buildSummary(input: {
 	urineTest: boolean;
 	ecg: boolean;
 	tmt: boolean;
-	applicationForm: 'MER' | 'FMR' | 'ALL' | null;
+	twoDEcho: boolean;
+	usgScan: boolean;
+	applicationForm: 'MER' | 'FMR' | 'ALL' | 'DIGITAL_MER' | null;
 }) {
 	const parts: string[] = [];
 	if (input.bloodTest !== 'No') parts.push(input.bloodTest);
 	if (input.urineTest) parts.push('U');
 	if (input.ecg) parts.push('ECG');
 	if (input.tmt) parts.push('TMT');
-	if (input.applicationForm) parts.push(input.applicationForm);
+	if (input.twoDEcho) parts.push('2D Echo');
+	if (input.usgScan) parts.push('USG Scan');
+	if (input.applicationForm) parts.push(input.applicationForm === 'DIGITAL_MER' ? 'Digital MER' : input.applicationForm);
 	return parts.join(',');
 }
 
@@ -70,6 +75,8 @@ export async function PUT(
 		const urineTest = ynToBool(body?.urineTest);
 		const ecg = ynToBool(body?.ecg);
 		const tmt = ynToBool(body?.tmt);
+		const twoDEcho = ynToBool(body?.twoDEcho);
+		const usgScan = ynToBool(body?.usgScan);
 		const applicationForm = normalizeAppForm(body?.applicationForm);
 
 		// Save to AppointmentTests table (NOT Appointment)
@@ -81,6 +88,8 @@ export async function PUT(
 				urineTest,
 				ecg,
 				tmt,
+				twoDEcho,
+				usgScan,
 				applicationForm,
 			},
 			update: {
@@ -88,6 +97,8 @@ export async function PUT(
 				urineTest,
 				ecg,
 				tmt,
+				twoDEcho,
+				usgScan,
 				applicationForm,
 			},
 			select: {
@@ -96,6 +107,8 @@ export async function PUT(
 				urineTest: true,
 				ecg: true,
 				tmt: true,
+				twoDEcho: true,
+				usgScan: true,
 				applicationForm: true,
 			},
 		});
@@ -106,6 +119,8 @@ export async function PUT(
 			urineTest: saved.urineTest,
 			ecg: saved.ecg,
 			tmt: saved.tmt,
+			twoDEcho: saved.twoDEcho,
+			usgScan: saved.usgScan,
 			applicationForm: saved.applicationForm,
 		});
 
@@ -135,6 +150,8 @@ export async function GET(
 				urineTest: true,
 				ecg: true,
 				tmt: true,
+				twoDEcho: true,
+				usgScan: true,
 				applicationForm: true,
 			},
 		});
@@ -146,6 +163,8 @@ export async function GET(
 			urineTest: t.urineTest,
 			ecg: t.ecg,
 			tmt: t.tmt,
+			twoDEcho: t.twoDEcho,
+			usgScan: t.usgScan,
 			applicationForm: t.applicationForm,
 		});
 

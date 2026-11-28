@@ -32,6 +32,7 @@ type StaffUser = {
 	email?: string | null;
 	role?: string | null;
 	labId?: string | null;
+	assignedLabIds?: string[];
 	isActive?: boolean | number | null;
 	lab?: { id?: string; name?: string | null } | null;
 };
@@ -71,7 +72,9 @@ type Appointment = {
 	urineTest?: boolean | 'Yes' | 'No' | null;
 	ecg?: boolean | 'Yes' | 'No' | null;
 	tmt?: boolean | 'Yes' | 'No' | null;
-	applicationForm?: 'MER' | 'FMR' | 'ALL' | null;
+	twoDEcho?: boolean | null;
+	usgScan?: boolean | null;
+	applicationForm?: 'MER' | 'FMR' | 'ALL' | 'DIGITAL_MER' | null;
 	testSummary?: string;
 };
 
@@ -85,10 +88,12 @@ const STATUS_OPTS = [
 	'Medical Done', 'Cancelled', 'Report - InProgress', 'Report - Completed',
 ] as const;
 const PAYMENT_STATUS_OPTS = ['TBI', 'Paid', 'Not Paid', 'On Account'] as const;
-const SERVICE_TYPE_OPTS = ['Local', 'Outer', 'Others'] as const;
+const SERVICE_TYPE_OPTS = ['Local', 'Outer', 'OutSource'] as const;
 const TEST_FILTER_OPTS = [
 	{ value: '', label: 'All' },
 	{ value: 'TMT', label: 'TMT' },
+	{ value: '2D ECHO', label: '2D Echo' },
+	{ value: 'USG SCAN', label: 'USG Scan' },
 ] as const;
 
 /* ========= Helpers ========= */
@@ -211,8 +216,12 @@ function formatTestCodes(a: Appointment): string {
 	if (a.urineTest === true || a.urineTest === 'Yes') parts.push('U');
 	if (a.ecg === true || a.ecg === 'Yes') parts.push('ECG');
 	if ((a as any).tmt === true || (a as any).tmt === 'Yes') parts.push('TMT');
+	if (a.twoDEcho) parts.push('2D Echo');
+	if (a.usgScan) parts.push('USG Scan');
 
-	if (a.applicationForm === 'MER' || a.applicationForm === 'FMR' || a.applicationForm === 'ALL') {
+	if (a.applicationForm === 'DIGITAL_MER') {
+		parts.push('Digital MER');
+	} else if (a.applicationForm === 'MER' || a.applicationForm === 'FMR' || a.applicationForm === 'ALL') {
 		parts.push(a.applicationForm);
 	}
 	return parts.join(',');
@@ -272,6 +281,28 @@ function Pill({
 	);
 }
 
+function Toggle({
+	checked,
+	onChange,
+	label,
+}: Readonly<{ checked: boolean; onChange: (checked: boolean) => void; label: string }>) {
+	return (
+		<button
+			type="button"
+			role="switch"
+			aria-checked={checked}
+			aria-label={label}
+			onClick={() => onChange(!checked)}
+			className="inline-flex items-center gap-2 rounded-full focus:outline-none focus:ring-2 focus:ring-brand/40"
+		>
+			<span className={`relative h-6 w-11 rounded-full transition-colors ${checked ? 'bg-brand' : 'bg-gray-300'}`}>
+				<span className={`absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform ${checked ? 'translate-x-5' : ''}`} />
+			</span>
+			<span className="text-xs text-gray-600">{checked ? 'On' : 'Off'}</span>
+		</button>
+	);
+}
+
 /* ========= Page ========= */
 
 export default function AppointmentsPage() {
@@ -281,6 +312,7 @@ export default function AppointmentsPage() {
 	const [labs, setLabs] = useState<Lab[]>([]);
 	const [insurers, setInsurers] = useState<Insurance[]>([]);
 	const [staffUsers, setStaffUsers] = useState<StaffUser[]>([]);
+	const [allStaffAccess, setAllStaffAccess] = useState(false);
 
 	const [editingId, setEditingId] = useState<string | null>(null);
 	const [apptAt, setApptAt] = useState<string>(toDateLocalValue(new Date()));
@@ -307,10 +339,12 @@ export default function AppointmentsPage() {
 
 	const [testsOpen, setTestsOpen] = useState(false);
 	const [bloodTest, setBloodTest] = useState<'FB' | 'B' | 'No'>('No');
-	const [urineTest, setUrineTest] = useState<'Yes' | 'No'>('No');
-	const [ecg, setEcg] = useState<'Yes' | 'No'>('No');
-	const [tmt, setTmt] = useState<'Yes' | 'No'>('No');
-	const [applicationForm, setApplicationForm] = useState<'MER' | 'FMR'>('MER');
+	const [urineTest, setUrineTest] = useState(false);
+	const [ecg, setEcg] = useState(false);
+	const [tmt, setTmt] = useState(false);
+	const [twoDEcho, setTwoDEcho] = useState(false);
+	const [usgScan, setUsgScan] = useState(false);
+	const [applicationForm, setApplicationForm] = useState<'MER' | 'FMR' | 'ALL' | 'DIGITAL_MER'>('MER');
 
 	const [pendingCreate, setPendingCreate] = useState(false);
 
@@ -418,11 +452,11 @@ export default function AppointmentsPage() {
 		setListErr(null);
 		try {
 			const [rVendors, rLabs, rAppts, rIns, rAssignments] = await Promise.all([
-			fetch('/api/vendors', { cache: 'no-store' }),
-			fetch('/api/labs', { cache: 'no-store' }),
-			fetch('/api/appointments?status=&source=&q=', { cache: 'no-store' }),
-			fetch('/api/insurance', { cache: 'no-store' }),
-			fetch('/api/appointments/outer-assignments', { cache: 'no-store' }),
+				fetch('/api/vendors', { cache: 'no-store' }),
+				fetch('/api/labs?scope=appointments', { cache: 'no-store' }),
+				fetch('/api/appointments?scope=appointments&status=&source=&q=', { cache: 'no-store' }),
+				fetch('/api/insurance', { cache: 'no-store' }),
+				fetch('/api/appointments/outer-assignments?staffScope=appointments', { cache: 'no-store' }),
 			]);
 			const [vendorsJson, labsJson, apptsJson, insJson, assignmentsJson] = await Promise.all([
 			rVendors.json().catch(() => []),
@@ -471,6 +505,7 @@ export default function AppointmentsPage() {
 			}) : []);
 			setInsurers(Array.isArray(insJson) ? insJson : []);
 			setStaffUsers(assignmentUsers);
+			setAllStaffAccess(Boolean((assignmentsJson as any)?.allStaffAccess));
 		} catch (e: any) {
 			setListErr(e?.message || 'Network error');
 			setVendors([]);
@@ -478,6 +513,7 @@ export default function AppointmentsPage() {
 			setRows([]);
 			setInsurers([]);
 			setStaffUsers([]);
+			setAllStaffAccess(false);
 		} finally {
 			setLoading(false);
 		}
@@ -521,9 +557,11 @@ export default function AppointmentsPage() {
 		setFormOk(null);
 
 		setBloodTest('No');
-		setUrineTest('No');
-		setEcg('No');
-		setTmt('No');
+		setUrineTest(false);
+		setEcg(false);
+		setTmt(false);
+		setTwoDEcho(false);
+		setUsgScan(false);
 		setApplicationForm('MER');
 
 		setPendingCreate(false);
@@ -547,7 +585,7 @@ export default function AppointmentsPage() {
 		const isOuterSvc = (serviceType || '').trim().toLowerCase() === 'outer';
 		const extraNum = extraChargeRs === '' ? NaN : Number(extraChargeRs);
 		const extraValid = Number.isFinite(extraNum) && extraNum > 0;
-		if (isOuterSvc && !extraValid) missing.push('Travel Charge (Rs)');
+		if (isOuterSvc && !extraValid) missing.push('Travel/OS Amt (Rs)');
 
 		return missing;
 	}
@@ -564,12 +602,12 @@ export default function AppointmentsPage() {
 				'Client ID / Proposal No',
 				'Gender',
 				'Service Type',
-				'Travel Charge (Rs)',
+				'Travel/OS Amt (Rs)',
 			];
 			const display = ordered.filter(x => missing.includes(x));
 			setReqList(display.length ? display : missing);
 			setReqOpen(true);
-			if (missing.includes('Travel Charge (Rs)')) setTimeout(() => extraRef.current?.focus(), 0);
+			if (missing.includes('Travel/OS Amt (Rs)')) setTimeout(() => extraRef.current?.focus(), 0);
 			return;
 		}
 
@@ -646,7 +684,7 @@ export default function AppointmentsPage() {
 		setGender(a.gender || '');
 		setAge(a.age != null ? String(a.age) : '');
 		setPhone(a.phone || '');
-		setServiceType(a.serviceType || '');
+		setServiceType(a.serviceType === 'Others' ? 'OutSource' : a.serviceType || '');
 		setPaymentStatus(a.paymentStatus || 'TBI');
 		setExtraChargeRs(a.extraChargeRs != null ? String(a.extraChargeRs) : '');
 		setTestAmountRs(a.testAmountRs != null ? String(a.testAmountRs) : '');
@@ -655,9 +693,11 @@ export default function AppointmentsPage() {
 		setFormOk(null);
 
 		setBloodTest((a.bloodTest as any) ?? 'No');
-		setUrineTest((a.urineTest === true || a.urineTest === 'Yes') ? 'Yes' : 'No');
-		setEcg((a.ecg === true || a.ecg === 'Yes') ? 'Yes' : 'No');
-		setTmt((a.tmt === true || a.tmt === 'Yes') ? 'Yes' : 'No');
+		setUrineTest(a.urineTest === true || a.urineTest === 'Yes');
+		setEcg(a.ecg === true || a.ecg === 'Yes');
+		setTmt(a.tmt === true || a.tmt === 'Yes');
+		setTwoDEcho(a.twoDEcho === true);
+		setUsgScan(a.usgScan === true);
 		setApplicationForm((a.applicationForm as any) ?? 'MER');
 
 		setPendingCreate(false);
@@ -751,15 +791,15 @@ export default function AppointmentsPage() {
 
 	const assignedStaffOptions = useMemo(() => {
 		const map = new Map<string, string>();
-		for (const r of rows) {
-			if (r.assignedToId) {
-				map.set(r.assignedToId, getAssignedStaffName(r) || r.assignedToId);
-			}
+		for (const staff of staffUsers) {
+			const matchesLab = !fLabId || staff.labId === fLabId || staff.assignedLabIds?.includes(fLabId);
+			if (!matchesLab || !staff.id) continue;
+			map.set(staff.id, staff.name?.trim() || staff.userId || staff.email || staff.id);
 		}
 		return Array.from(map.entries())
 			.map(([id, name]) => ({ id, name }))
 			.sort((a, b) => a.name.localeCompare(b.name));
-	}, [rows]);
+	}, [staffUsers, fLabId]);
 
 	const filtered = useMemo(() => {
 		const term = q.trim().toLowerCase();
@@ -772,9 +812,10 @@ export default function AppointmentsPage() {
 			const visitOk = fVisitType ? ((r.visitType || '') === fVisitType) : true;
 			const staffOk = fAssignedToId ? ((r.assignedToId || '') === fAssignedToId) : true;
 
-			const svcOk = fServiceType
-				? String(r.serviceType || '').trim().toLowerCase() === fServiceType.trim().toLowerCase()
-				: true;
+			const serviceType = String(r.serviceType || '').trim().toLowerCase();
+			const requestedServiceType = fServiceType.trim().toLowerCase();
+			const svcOk = !fServiceType || serviceType === requestedServiceType ||
+				(requestedServiceType === 'outsource' && serviceType === 'others');
 
 			const testText = (r.testSummary ?? formatTestCodes(r) ?? '').toUpperCase();
 			const testOk = fTest ? testText.split(',').map(x => x.trim()).includes(fTest.toUpperCase()) : true;
@@ -1482,13 +1523,13 @@ export default function AppointmentsPage() {
 						'Client ID / Proposal No',
 						'Gender',
 						'Service Type',
-						'Travel Charge (Rs)',
+						'Travel/OS Amt (Rs)',
 					];
 					const display = ordered.filter(x => missing.includes(x));
 					setReqList(display.length ? display : missing);
 					setReqOpen(true);
 
-					if (missing.includes('Travel Charge (Rs)')) setTimeout(() => extraRef.current?.focus(), 0);
+					if (missing.includes('Travel/OS Amt (Rs)')) setTimeout(() => extraRef.current?.focus(), 0);
 					return;
 				}
 
@@ -1542,7 +1583,7 @@ export default function AppointmentsPage() {
 				return;
 			}
 
-			const testsPayload = { bloodTest, urineTest, ecg, tmt, applicationForm };
+			const testsPayload = { bloodTest, urineTest, ecg, tmt, twoDEcho, usgScan, applicationForm };
 
 			const res = await fetch(`/api/appointments/${apptId}/tests`, {
 				method: 'PUT',
@@ -1778,7 +1819,7 @@ export default function AppointmentsPage() {
 
 						<div>
 							<label className="block text-sm mb-1">
-								Travel Charge (Rs) {isOuter ? <span className="text-red-600">*</span> : null}
+								Travel/OS Amt (Rs) {isOuter ? <span className="text-red-600">*</span> : null}
 							</label>
 							<input
 								ref={extraRef}
@@ -2117,7 +2158,11 @@ export default function AppointmentsPage() {
 													title="Select a new staff member to assign or reassign this appointment"
 												>
 													<option value="">Unassigned (remove staff)</option>
-													{staffOptions.map(user => (
+									{staffOptions.filter(user =>
+										allStaffAccess || Boolean(a.labId && (
+											user.labId === a.labId || user.assignedLabIds?.includes(a.labId)
+										)),
+									).map(user => (
 														<option key={user.id} value={user.id}>
 															{user.name || user.userId || user.email || user.id}
 														</option>
@@ -2284,7 +2329,7 @@ export default function AppointmentsPage() {
 
 			{testsOpen && (
 				<div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-3">
-					<div className="bg-white rounded-2xl shadow-xl w-full max-w-xl overflow-hidden">
+					<div className="bg-white rounded-2xl shadow-xl w-full max-w-xl max-h-[calc(100vh-1.5rem)] flex flex-col overflow-hidden">
 						<div className="flex items-start justify-between p-4 border-b">
 							<div>
 								<h3 className="text-base font-semibold">Test Details</h3>
@@ -2301,7 +2346,7 @@ export default function AppointmentsPage() {
 							</button>
 						</div>
 
-						<div className="p-4 space-y-4 text-sm">
+						<div className="p-4 space-y-4 text-sm overflow-y-auto">
 							<div className="rounded-xl border p-4">
 								<div className="font-medium mb-2">Blood Test</div>
 								<div className="flex flex-wrap gap-2">
@@ -2314,26 +2359,27 @@ export default function AppointmentsPage() {
 							<div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
 								<div className="rounded-xl border p-4">
 									<div className="font-medium mb-2">Urine Test</div>
-									<div className="flex gap-2">
-										<Pill active={urineTest === 'No'} onClick={() => setUrineTest('No')}>No</Pill>
-										<Pill active={urineTest === 'Yes'} onClick={() => setUrineTest('Yes')}>Yes</Pill>
-									</div>
+									<Toggle checked={urineTest} onChange={setUrineTest} label="Urine Test" />
 								</div>
 
 								<div className="rounded-xl border p-4">
 									<div className="font-medium mb-2">ECG</div>
-									<div className="flex gap-2">
-										<Pill active={ecg === 'No'} onClick={() => setEcg('No')}>No</Pill>
-										<Pill active={ecg === 'Yes'} onClick={() => setEcg('Yes')}>Yes</Pill>
-									</div>
+									<Toggle checked={ecg} onChange={setEcg} label="ECG" />
 								</div>
 
 								<div className="rounded-xl border p-4">
 									<div className="font-medium mb-2">TMT</div>
-									<div className="flex gap-2">
-										<Pill active={tmt === 'No'} onClick={() => setTmt('No')}>No</Pill>
-										<Pill active={tmt === 'Yes'} onClick={() => setTmt('Yes')}>Yes</Pill>
-									</div>
+									<Toggle checked={tmt} onChange={setTmt} label="TMT" />
+								</div>
+
+								<div className="rounded-xl border p-4">
+									<div className="font-medium mb-2">2D Echo</div>
+									<Toggle checked={twoDEcho} onChange={setTwoDEcho} label="2D Echo" />
+								</div>
+
+								<div className="rounded-xl border p-4">
+									<div className="font-medium mb-2">USG Scan</div>
+									<Toggle checked={usgScan} onChange={setUsgScan} label="USG Scan" />
 								</div>
 
 								<div className="rounded-xl border p-4">
@@ -2341,10 +2387,12 @@ export default function AppointmentsPage() {
 									<select
 										className="w-full border rounded-lg px-3 py-2"
 										value={applicationForm}
-										onChange={(e) => setApplicationForm(e.target.value as 'MER' | 'FMR')}
+										onChange={(e) => setApplicationForm(e.target.value as 'MER' | 'FMR' | 'ALL' | 'DIGITAL_MER')}
 									>
 										<option value="MER">MER</option>
 										<option value="FMR">FMR</option>
+										<option value="ALL">ALL</option>
+										<option value="DIGITAL_MER">Digital MER</option>
 									</select>
 								</div>
 							</div>
@@ -2352,10 +2400,12 @@ export default function AppointmentsPage() {
 							<div className="rounded-xl bg-gray-50 border px-4 py-3 text-xs text-gray-600">
 								<b>Summary:</b> {[
 									bloodTest !== 'No' ? bloodTest : null,
-									urineTest === 'Yes' ? 'U' : null,
-									ecg === 'Yes' ? 'ECG' : null,
-									tmt === 'Yes' ? 'TMT' : null,
-									applicationForm,
+									urineTest ? 'U' : null,
+									ecg ? 'ECG' : null,
+									tmt ? 'TMT' : null,
+									twoDEcho ? '2D Echo' : null,
+									usgScan ? 'USG Scan' : null,
+									applicationForm === 'DIGITAL_MER' ? 'Digital MER' : applicationForm,
 								].filter(Boolean).join(', ') || 'No tests selected'}
 							</div>
 						</div>

@@ -197,6 +197,8 @@ model AppointmentTests {
   bloodTest       BloodTestType    @default(No)
   applicationForm ApplicationForm?
   tmt             Boolean          @default(false)
+  twoDEcho        Boolean          @default(false)
+  usgScan         Boolean          @default(false)
   appointment     Appointment      @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
 }
 
@@ -325,6 +327,7 @@ enum ApplicationForm {
   MER
   FMR
   ALL
+  DIGITAL_MER
 }
 
 enum PettyCashTxnType {

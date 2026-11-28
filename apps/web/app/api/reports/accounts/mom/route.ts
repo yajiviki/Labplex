@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server';
 import { prisma } from '../../../../../lib/db';
 import { auth } from '../../../../../lib/auth';
 import { labScopeWhere } from '../../../../../lib/labAccess';
+import { isOutSourceServiceType } from '../../../../../lib/serviceType';
 
 
 function parseYmdStart(v?: string | null) {
@@ -70,7 +71,9 @@ export async function POST(req: Request) {
 			const key = yyyymm(new Date(r.apptAt));
 			const cur = bucket.get(key) || { outerCases: 0, extraAmount: 0 };
 			if ((r.serviceType || '').toLowerCase() === 'outer') cur.outerCases += 1;
-			if (r.extraChargeRs != null) cur.extraAmount += Number(r.extraChargeRs) || 0;
+			if (!isOutSourceServiceType(r.serviceType) && r.extraChargeRs != null) {
+				cur.extraAmount += Number(r.extraChargeRs) || 0;
+			}
 			bucket.set(key, cur);
 		}
 

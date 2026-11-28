@@ -2,7 +2,7 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '../../../lib/db';
 import { auth } from '../../../lib/auth';
-import { canAccessLab, getAccessibleLabIds, labScopeWhere } from '../../../lib/labAccess';
+import { canAccessLab, getAccessibleLabIds, getAssignedLabIds, labScopeWhere } from '../../../lib/labAccess';
 
 /* ---------- Helpers ---------- */
 function parseDateOnlyStart(v?: string | null) {
@@ -30,7 +30,9 @@ function buildTestSummary(t?: {
 	urineTest: boolean;
 	ecg: boolean;
 	tmt: boolean;
-	applicationForm: 'MER' | 'FMR' | 'ALL' | null;
+	twoDEcho: boolean;
+	usgScan: boolean;
+	applicationForm: 'MER' | 'FMR' | 'ALL' | 'DIGITAL_MER' | null;
 }) {
 	if (!t) return '';
 	const parts: string[] = [];
@@ -38,7 +40,9 @@ function buildTestSummary(t?: {
 	if (t.urineTest) parts.push('U');
 	if (t.ecg) parts.push('ECG');
 	if (t.tmt) parts.push('TMT');
-	if (t.applicationForm) parts.push(t.applicationForm);
+	if (t.twoDEcho) parts.push('2D Echo');
+	if (t.usgScan) parts.push('USG Scan');
+	if (t.applicationForm) parts.push(t.applicationForm === 'DIGITAL_MER' ? 'Digital MER' : t.applicationForm);
 	return parts.join(',');
 }
 
@@ -64,6 +68,17 @@ export async function GET(req: Request) {
 		const status = searchParams.get('status')?.trim() || '';
 		const vendorId = searchParams.get('vendorId')?.trim() || '';
 		const labIdParam = searchParams.get('labId')?.trim() || '';
+		const appointmentScope = searchParams.get('scope') === 'appointments';
+		const signedInUser = appointmentScope && session.user?.id
+			? await prisma.user.findUnique({
+				where: { id: session.user.id },
+				select: { role: true, labId: true, assignedLabIds: true },
+			})
+			: null;
+		const isSuperAdmin = appointmentScope && signedInUser?.role?.trim().toUpperCase() === 'SUPER_ADMIN';
+		const assignedLabIds = appointmentScope && !isSuperAdmin
+			? getAssignedLabIds(signedInUser ? { user: signedInUser } : null)
+			: null;
 		const insuranceCompanyId = searchParams.get('insuranceCompanyId')?.trim() || '';
 		const assignedToId = searchParams.get('assignedToId')?.trim() || '';
 		const dateFrom = searchParams.get('dateFrom');
@@ -71,7 +86,16 @@ export async function GET(req: Request) {
 
 		const where: any = { isActive: 1 };
 
-		Object.assign(where, labScopeWhere(session, labIdParam && labIdParam !== 'All Labs' ? labIdParam : null));
+		const requestedLabId = labIdParam && labIdParam !== 'All Labs' ? labIdParam : null;
+		if (appointmentScope && isSuperAdmin) {
+			if (requestedLabId) where.labId = requestedLabId;
+		} else if (assignedLabIds !== null) {
+			Object.assign(where, requestedLabId
+				? (assignedLabIds.includes(requestedLabId) ? { labId: requestedLabId } : { labId: '__UNASSIGNED_LAB__' })
+				: { labId: { in: assignedLabIds } });
+		} else {
+			Object.assign(where, labScopeWhere(session, requestedLabId));
+		}
 
 		if (status) where.status = status;
 		if (vendorId) where.vendorId = vendorId;
@@ -163,6 +187,8 @@ export async function GET(req: Request) {
 						urineTest: true,
 						ecg: true,
 						tmt: true,
+						twoDEcho: true,
+						usgScan: true,
 						applicationForm: true,
 					},
 				},
@@ -205,6 +231,14 @@ export async function GET(req: Request) {
 					email: r.assignedTo.email,
 				}
 				: null,
+
+			bloodTest: r.tests?.bloodTest ?? 'No',
+			urineTest: r.tests?.urineTest ?? false,
+			ecg: r.tests?.ecg ?? false,
+			tmt: r.tests?.tmt ?? false,
+			twoDEcho: r.tests?.twoDEcho ?? false,
+			usgScan: r.tests?.usgScan ?? false,
+			applicationForm: r.tests?.applicationForm ?? null,
 
 			_labels: {
 				labName: r.lab?.name ?? null,

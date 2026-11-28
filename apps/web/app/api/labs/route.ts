@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '../../../lib/db';
 import { auth } from '../../../lib/auth';
-import { getAccessibleLabIds } from '../../../lib/labAccess';
+import { getAccessibleLabIds, getAssignedLabIds } from '../../../lib/labAccess';
 
 export const dynamic = 'force-dynamic';
 
@@ -23,11 +23,21 @@ async function nextLabCode() {
 }
 
 // GET labs + vendors
-export async function GET() {
+export async function GET(req: Request) {
 	try {
 		const session = await auth();
 		if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-		const allowedLabIds = getAccessibleLabIds(session);
+		const appointmentScope = new URL(req.url).searchParams.get('scope') === 'appointments';
+		const signedInUser = appointmentScope && session.user?.id
+			? await prisma.user.findUnique({
+				where: { id: session.user.id },
+				select: { role: true, labId: true, assignedLabIds: true },
+			})
+			: null;
+		const isSuperAdmin = appointmentScope && signedInUser?.role?.trim().toUpperCase() === 'SUPER_ADMIN';
+		const allowedLabIds = appointmentScope
+			? (isSuperAdmin ? null : getAssignedLabIds(signedInUser ? { user: signedInUser } : null))
+			: getAccessibleLabIds(session);
 		const labs = await prisma.lab.findMany({
 			where: { isActive: 1, ...(allowedLabIds ? { id: { in: allowedLabIds } } : {}) },
 			orderBy: { createdAt: 'desc' },

@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { prisma } from '../../../../lib/db';
 import { auth } from '../../../../lib/auth';
 import { getAccessibleLabIds } from '../../../../lib/labAccess';
+import { isOutSourceServiceType } from '../../../../lib/serviceType';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -74,6 +75,7 @@ function toStringArray(values: Array<string | null | undefined>) {
 
 // We consider these statuses as "report completed"
 const COMPLETED_STATUSES = ['Report - Completed', 'Completed'];
+const AMOUNT_STATUSES = [...COMPLETED_STATUSES, 'Report - InProgress'];
 
 type SummaryCardPayload = {
 	totalCompletedCases: number;
@@ -106,13 +108,11 @@ export async function POST(req: Request) {
 
 		const toDate = endOfDay(toStart);
 
-		// Base filter for summary, table and trend
-		// IMPORTANT:
-		// Amounts must be calculated only for completed appointments.
+		// Include in-progress reports in financial amounts; count completed cases separately.
 		const whereBase: any = {
 			isActive: 1,
 			apptAt: { gte: fromDate, lte: toDate },
-			status: { in: COMPLETED_STATUSES },
+			status: { in: AMOUNT_STATUSES },
 		};
 
 		if (labId) whereBase.labId = labId;
@@ -128,6 +128,7 @@ export async function POST(req: Request) {
 				status: true,
 				extraChargeRs: true,
 				testAmountRs: true,
+				serviceType: true,
 				visitType: true,
 			},
 			orderBy: [{ vendorId: 'asc' }, { labId: 'asc' }],
@@ -155,7 +156,7 @@ export async function POST(req: Request) {
 		let totalReceivedAmount = 0;
 
 		for (const r of summaryRows) {
-			const travel = toNum(r.extraChargeRs);
+			const travel = isOutSourceServiceType(r.serviceType) ? 0 : toNum(r.extraChargeRs);
 			const test = toNum(r.testAmountRs);
 			const total = travel + test;
 			const visitType = normalizeVisitType(r.visitType);
@@ -178,13 +179,13 @@ export async function POST(req: Request) {
 			cur.totalAmount += total;
 
 			// Missing Extra only for HOME visits, CENTER ignored
-			if (visitType === 'HOME' && travel <= 0) {
+			if (!isOutSourceServiceType(r.serviceType) && visitType === 'HOME' && travel <= 0) {
 				cur.missingExtraCount += 1;
 			}
 
 			aggMap.set(k, cur);
 
-			totalCompletedCases += 1;
+			if (COMPLETED_STATUSES.includes(r.status ?? '')) totalCompletedCases += 1;
 			totalTravelAmount += travel;
 			totalTestAmount += test;
 			totalReceivedAmount += total;
@@ -248,12 +249,17 @@ export async function POST(req: Request) {
       base AS (
         SELECT
           date_trunc('day', "apptAt")::date AS d,
-          SUM(COALESCE("extraChargeRs", 0) + COALESCE("testAmountRs", 0))::numeric AS amt
+          SUM(
+            CASE
+              WHEN UPPER(BTRIM(COALESCE("serviceType", ''))) IN ('OUTSOURCE', 'OTHERS') THEN 0
+              ELSE COALESCE("extraChargeRs", 0)
+            END + COALESCE("testAmountRs", 0)
+          )::numeric AS amt
         FROM "Appointment"
         WHERE "isActive" = 1
           AND "apptAt" >= ${fromDate}
           AND "apptAt" <= ${toDate}
-          AND "status" IN ('Report - Completed', 'Completed')
+			AND "status" IN ('Report - Completed', 'Completed', 'Report - InProgress')
           AND (${labId}::text IS NULL OR "labId" = ${labId})
           AND (${allowedLabIds}::text[] IS NULL OR "labId" = ANY(${allowedLabIds}::text[]))
           AND (${vendorId}::text IS NULL OR "vendorId" = ${vendorId})

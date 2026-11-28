@@ -85,7 +85,8 @@ export async function POST(req: Request) {
 					status: r.status ?? null,
 					visitType: vt,
 					serviceType: st,
-					extraChargeRs: r.extraChargeRs ?? null,
+					// Reports → Accounts Travel Amount comes from Appointment.extraChargeRs.
+					extraChargeRs: r.extraChargeRs == null ? 0 : Number(r.extraChargeRs),
 				};
 			})
 			.filter(r => (wantST ? r.serviceType === wantST : true))

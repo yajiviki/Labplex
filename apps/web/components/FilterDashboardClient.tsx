@@ -13,7 +13,7 @@ type LabLite = { id: string; name: string };
 type ChartsPayload = {
 	appointments: Array<{ date: string; TBI: number; OnHold: number; MedicalDone: number; Cancelled: number }>;
 	inprogress: Array<{ date: string; Waiting: number; NotResponding: number; Rescheduled: number; NeedConfirmation: number }>;
-	reports: Array<{ date: string; OnProcess: number; Completed: number; Submitted: number }>;
+	reports: Array<{ date: string; OnProcess: number; Completed: number }>;
 };
 
 type TotalsPayload = {
@@ -440,11 +440,10 @@ export default function FilterDashboardClient({
 						{ key: 'NeedConfirmation', label: 'Need Confirmation', color: '#F97316' },
 					]} />
 				</ChartCard>
-				<ChartCard title="Report Trend (OnProcess / Completed / Submitted)">
+				<ChartCard title="Report Trend (OnProcess / Completed)">
 					<AreaStack data={safeCharts.reports} lines={[
 						{ key: 'OnProcess', label: 'OnProcess', color: '#0EA5E9' },
 						{ key: 'Completed', label: 'Completed', color: '#84CC16' },
-						{ key: 'Submitted', label: 'Submitted', color: '#0051ffff' },
 					]} />
 				</ChartCard>
 			</div>

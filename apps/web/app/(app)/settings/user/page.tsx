@@ -395,7 +395,7 @@ export default function ManageUsersPage() {
 						</div>
 					</div>
 
-					<div className="overflow-x-auto overflow-y-auto max-h-[400px] rounded border">
+					<div className="overflow-x-auto overflow-y-auto max-h-[calc(100vh-260px)] rounded border">
 						<table className="min-w-full border rounded">
 							<thead className="bg-gray-50">
 								<tr>

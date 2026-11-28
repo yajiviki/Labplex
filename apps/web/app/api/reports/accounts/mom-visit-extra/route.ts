@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { prisma } from '../../../../../lib/db';
 import { auth } from '../../../../../lib/auth';
 import { labScopeWhere } from '../../../../../lib/labAccess';
+import { isOutSourceServiceType } from '../../../../../lib/serviceType';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -143,7 +144,7 @@ export async function POST(req: Request) {
 			const visit = (r.visitType || '').toUpperCase().trim();
 			const svc = (r.serviceType || '').toLowerCase().trim();
 
-			const travel = Math.max(0, toNum(r.extraChargeRs));
+			const travel = isOutSourceServiceType(r.serviceType) ? 0 : Math.max(0, toNum(r.extraChargeRs));
 			const test = Math.max(0, toNum(r.testAmountRs));
 			const total = travel + test;
 

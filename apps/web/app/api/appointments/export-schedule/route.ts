@@ -339,6 +339,18 @@ export async function POST(req: Request) {
         if (appointment.tests.tmt) {
           testList.push("TMT");
         }
+
+        if (appointment.tests.twoDEcho) {
+          testList.push("2D Echo");
+        }
+
+        if (appointment.tests.usgScan) {
+          testList.push("USG Scan");
+        }
+
+        if (appointment.tests.applicationForm) {
+          testList.push(appointment.tests.applicationForm === "DIGITAL_MER" ? "Digital MER" : appointment.tests.applicationForm);
+        }
       }
 
       const tests = testList.join(", ");

@@ -2,12 +2,14 @@ import { NextResponse } from 'next/server';
 import { prisma } from '../../../../../lib/db';
 import { auth } from '../../../../../lib/auth';
 import { labScopeWhere } from '../../../../../lib/labAccess';
+import { isOutSourceServiceType } from '../../../../../lib/serviceType';
 import ExcelJS from 'exceljs';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 const COMPLETED_STATUSES = ['Report - Completed', 'Completed'];
+const AMOUNT_STATUSES = [...COMPLETED_STATUSES, 'Report - InProgress'];
 
 const COLORS = {
 	labHeaderBg: '1F4E78',
@@ -109,7 +111,7 @@ export async function POST(req: Request) {
 		const whereBase: any = {
 			isActive: 1,
 			apptAt: { gte: fromDate, lte: toDate },
-			status: { in: COMPLETED_STATUSES },
+			status: { in: AMOUNT_STATUSES },
 			...labScopeWhere(session, labId),
 		};
 		if (vendorId) whereBase.vendorId = vendorId;
@@ -152,7 +154,7 @@ export async function POST(req: Request) {
 			if (serviceType === 'Outer') cur.outerCases += 1;
 
 			cur.totalTestAmount += toNum(row.testAmountRs);
-			cur.totalExtraCostAmount += toNum(row.extraChargeRs);
+			cur.totalExtraCostAmount += isOutSourceServiceType(row.serviceType) ? 0 : toNum(row.extraChargeRs);
 
 			grouped.set(key, cur);
 		});

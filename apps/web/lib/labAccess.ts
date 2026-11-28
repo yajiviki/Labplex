@@ -1,5 +1,5 @@
 type SessionLike = {
-	user?: { role?: string | null; labId?: string | null; labIds?: string[] | null };
+	user?: { role?: string | null; labId?: string | null; labIds?: string[] | null; assignedLabIds?: string[] | null };
 	role?: string | null;
 	labId?: string | null;
 	labIds?: string[] | null;
@@ -14,6 +14,15 @@ export function getAccessibleLabIds(session: SessionLike): string[] | null {
 	if (ADMIN_ROLES.has(role)) return null;
 
 	const ids = user?.labIds ?? session?.labIds;
+	if (Array.isArray(ids) && ids.length) return Array.from(new Set(ids.filter(Boolean)));
+	const legacyLabId = user?.labId ?? session?.labId;
+	return legacyLabId ? [legacyLabId] : [];
+}
+
+/** Returns assigned labs even for admin roles; use when a screen is scoped to assignments. */
+export function getAssignedLabIds(session: SessionLike): string[] {
+	const user = session?.user;
+	const ids = user?.assignedLabIds ?? user?.labIds ?? session?.labIds;
 	if (Array.isArray(ids) && ids.length) return Array.from(new Set(ids.filter(Boolean)));
 	const legacyLabId = user?.labId ?? session?.labId;
 	return legacyLabId ? [legacyLabId] : [];

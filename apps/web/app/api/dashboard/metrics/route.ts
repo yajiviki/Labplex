@@ -197,13 +197,11 @@ export async function POST(req: Request) {
 		// ----------------- CHART 3: REPORTS TREND -----------------
 		// OnProcess = OnProcess OR Report - InProgress
 		// Completed = Completed OR Report - Completed
-		// Submitted = Submitted | Submited | Report - Submitted
 		const r_OnProcess = ['OnProcess', 'Report - InProgress'];
 		const r_Completed = ['Completed', 'Report - Completed'];
-		const r_Submitted = ['Submitted', 'Submited', 'Report - Submitted'];
 
 		const reports = await prisma.$queryRaw<
-			{ d: Date; onproc: bigint; compl: bigint; subm: bigint }[]
+			{ d: Date; onproc: bigint; compl: bigint }[]
 		>`
       WITH days AS (
         SELECT generate_series(${fromDate}::date, ${toDate}::date, '1 day')::date AS d
@@ -211,8 +209,7 @@ export async function POST(req: Request) {
       base AS (
         SELECT date_trunc('day', "apptAt")::date AS d,
                COUNT(*) FILTER (WHERE "status" = ANY(${r_OnProcess}))::bigint AS onproc,
-               COUNT(*) FILTER (WHERE "status" = ANY(${r_Completed}))::bigint AS compl,
-               COUNT(*) FILTER (WHERE "status" = ANY(${r_Submitted}))::bigint AS subm
+               COUNT(*) FILTER (WHERE "status" = ANY(${r_Completed}))::bigint AS compl
         FROM "Appointment"
         WHERE "isActive" = 1
           AND (${labId}::text IS NULL OR "labId" = ${labId})
@@ -223,8 +220,7 @@ export async function POST(req: Request) {
       )
       SELECT d.d,
              COALESCE(b.onproc,0) AS onproc,
-             COALESCE(b.compl,0)  AS compl,
-             COALESCE(b.subm,0)   AS subm
+             COALESCE(b.compl,0)  AS compl
       FROM days d
       LEFT JOIN base b ON b.d = d.d
       ORDER BY d.d;
@@ -251,7 +247,6 @@ export async function POST(req: Request) {
 					date: toYmd(new Date(r.d)),
 					OnProcess: Number(r.onproc),
 					Completed: Number(r.compl),
-					Submitted: Number(r.subm),
 				})),
 			},
 		});

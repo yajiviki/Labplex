@@ -30,7 +30,10 @@ export async function GET() {
 						bloodTest: true,        // 'FB' | 'R' | null
 						urineTest: true,        // boolean | 'Yes' | 'No' | null
 						ecg: true,              // boolean | 'Yes' | 'No' | null
-						applicationForm: true,  // 'MER' | 'FMR' | null
+						tmt: true,
+						twoDEcho: true,
+						usgScan: true,
+						applicationForm: true,
 					},
 				},
 			},
@@ -44,7 +47,10 @@ export async function GET() {
 			if (t?.bloodTest) parts.push(String(t.bloodTest).toUpperCase());
 			if (t?.urineTest === true || String(t?.urineTest).toLowerCase() === 'yes') parts.push('U');
 			if (t?.ecg === true || String(t?.ecg).toLowerCase() === 'yes') parts.push('ECG');
-			if (t?.applicationForm) parts.push(String(t.applicationForm).toUpperCase());
+			if (t?.tmt) parts.push('TMT');
+			if (t?.twoDEcho) parts.push('2D Echo');
+			if (t?.usgScan) parts.push('USG Scan');
+			if (t?.applicationForm) parts.push(t.applicationForm === 'DIGITAL_MER' ? 'Digital MER' : String(t.applicationForm).toUpperCase());
 
 			return {
 				id: a.id,

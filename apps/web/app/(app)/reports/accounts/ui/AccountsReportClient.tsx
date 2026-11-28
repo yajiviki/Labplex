@@ -1737,7 +1737,7 @@ export default function AccountsReportClient({
 														</td>
 														<td className="px-3 py-2">{r.serviceType ?? ''}</td>
 														<td className="px-3 py-2 text-right">
-															{r.extraChargeRs != null ? `₹${money(r.extraChargeRs).toLocaleString()}` : ''}
+										{formatMoney(money(r.extraChargeRs))}
 														</td>
 														<td className="px-3 py-2 text-right">
 															{r.testAmountRs != null ? `₹${money(r.testAmountRs).toLocaleString()}` : ''}
