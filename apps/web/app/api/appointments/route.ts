@@ -300,6 +300,10 @@ export async function POST(req: Request) {
 			paymentDate,
 			testAmountRs,
 		} = body;
+		const mobileNumber = phone == null ? '' : String(phone).trim();
+		if (mobileNumber && !/^\d+$/.test(mobileNumber)) {
+			return NextResponse.json({ error: 'Mobile number must contain digits only.' }, { status: 400 });
+		}
 		const requestedLabId = labId || (allowedLabIds?.[0] ?? null);
 		if (allowedLabIds !== null && (!requestedLabId || !canAccessLab(session, requestedLabId))) {
 			return Response.json({ error: 'You do not have access to the selected Lab.' }, { status: 403 });
@@ -329,7 +333,7 @@ export async function POST(req: Request) {
 				clientRef: clientRef || null,
 				gender: gender || null,
 				age: typeof age === 'number' ? age : (age ? Number(age) : null),
-				phone: phone || null,
+				phone: mobileNumber || null,
 
 				visitType,
 				location: location || null,

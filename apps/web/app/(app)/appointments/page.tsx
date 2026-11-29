@@ -1,9 +1,10 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useSession } from 'next-auth/react';
 import {
 	CalendarPlus, Search, ChevronDown, ChevronUp, SlidersHorizontal,
-	Trash2, X, AlertTriangle, Info, FileDown,
+	Trash2, X, AlertTriangle, Info, FileDown, ListChecks,
 } from 'lucide-react';
 import {
 	ResponsiveContainer, LineChart, Line, CartesianGrid, XAxis, YAxis, Tooltip,
@@ -306,6 +307,10 @@ function Toggle({
 /* ========= Page ========= */
 
 export default function AppointmentsPage() {
+	const { data: authSession } = useSession();
+	const canBulkChangeStatus = ['ADMIN', 'SUPER_ADMIN'].includes(
+		String((authSession?.user as any)?.role ?? '').trim().toUpperCase(),
+	);
 	const [loading, setLoading] = useState(false);
 	const [rows, setRows] = useState<Appointment[]>([]);
 	const [vendors, setVendors] = useState<Vendor[]>([]);
@@ -410,13 +415,25 @@ export default function AppointmentsPage() {
 		() => Object.values(visibleCols).filter(Boolean).length,
 		[visibleCols],
 	);
+	const tableColumnCount = visibleColCount + (canBulkChangeStatus ? 1 : 0);
 
 	const [colsOpen, setColsOpen] = useState(false);
 	const [rangeOpen, setRangeOpen] = useState(false);
 	const colsRef = useRef<HTMLDivElement | null>(null);
 	const rangeRef = useRef<HTMLDivElement | null>(null);
+	const selectAllCheckboxRef = useRef<HTMLInputElement | null>(null);
 
 	const [selectedRowId, setSelectedRowId] = useState<string | null>(null);
+	const [bulkSelectedIds, setBulkSelectedIds] = useState<string[]>([]);
+	const [bulkStatusOpen, setBulkStatusOpen] = useState(false);
+	const [bulkStatus, setBulkStatus] = useState<string>(STATUS_OPTS[0]);
+	const [bulkStatusSaving, setBulkStatusSaving] = useState(false);
+	const [bulkStatusError, setBulkStatusError] = useState<string | null>(null);
+	const [bulkStatusResult, setBulkStatusResult] = useState<{
+		updatedCount: number;
+		failureCount: number;
+		failures: Array<{ id: string; clientName: string | null; clientRef: string | null; reason: string }>;
+	} | null>(null);
 	const suppressVendorResetRef = useRef(false);
 
 	const [delOpen, setDelOpen] = useState(false);
@@ -845,6 +862,14 @@ export default function AppointmentsPage() {
 		fTpaId, fVisitType, fServiceType, fAssignedToId, fTest,
 		labs, vendors, insurers,
 	]);
+	const allFilteredRowsSelected = filtered.length > 0 && filtered.every((appointment) => bulkSelectedIds.includes(appointment.id));
+	const someFilteredRowsSelected = filtered.some((appointment) => bulkSelectedIds.includes(appointment.id));
+
+	useEffect(() => {
+		if (selectAllCheckboxRef.current) {
+			selectAllCheckboxRef.current.indeterminate = someFilteredRowsSelected && !allFilteredRowsSelected;
+		}
+	}, [allFilteredRowsSelected, someFilteredRowsSelected]);
 
 	const extraTotal = useMemo(() => {
 		return filtered.reduce((sum, r) => sum + money(r.extraChargeRs), 0);
@@ -1491,6 +1516,58 @@ export default function AppointmentsPage() {
 	}
 	// ─────────────────────────────────────────────────────────────────────────
 
+	function toggleBulkAppointment(id: string) {
+		setBulkSelectedIds((current) => current.includes(id)
+			? current.filter((selectedId) => selectedId !== id)
+			: [...current, id]);
+	}
+
+	function openBulkStatusDialog() {
+		setBulkStatus(STATUS_OPTS[0]);
+		setBulkStatusError(null);
+		setBulkStatusResult(null);
+		setBulkStatusOpen(true);
+	}
+
+	async function applyBulkStatus() {
+		if (!bulkSelectedIds.length || !bulkStatus || bulkStatusSaving) return;
+		setBulkStatusSaving(true);
+		setBulkStatusError(null);
+		try {
+			const response = await fetch('/api/appointments/bulk-status', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ appointmentIds: bulkSelectedIds, status: bulkStatus }),
+			});
+			const result = await response.json().catch(() => ({}));
+			if (!response.ok) throw new Error(result?.error || 'Bulk status update failed.');
+
+			const updatedIds = Array.isArray(result?.updatedIds) ? result.updatedIds as string[] : [];
+			const failures = Array.isArray(result?.failures) ? result.failures : [];
+			setRows((current) => current.map((appointment) => (
+				updatedIds.includes(appointment.id) ? { ...appointment, status: bulkStatus } : appointment
+			)));
+			setBulkStatusResult({
+				updatedCount: Number(result?.updatedCount) || 0,
+				failureCount: Number(result?.failureCount) || 0,
+				failures,
+			});
+
+			if (failures.length) {
+				setBulkSelectedIds(failures.map((failure: { id: string }) => failure.id));
+			} else {
+				setBulkSelectedIds([]);
+				setBulkStatusOpen(false);
+				setFormOk(`Status changed to ${bulkStatus} for ${updatedIds.length} appointment${updatedIds.length === 1 ? '' : 's'}.`);
+			}
+			await load();
+		} catch (error: any) {
+			setBulkStatusError(error?.message || 'Could not update appointment statuses.');
+		} finally {
+			setBulkStatusSaving(false);
+		}
+	}
+
 	async function onDelete() {
 		if (!selectedRowId) return;
 		setDelLoading(true);
@@ -1801,7 +1878,15 @@ export default function AppointmentsPage() {
 						</div>
 						<div>
 							<label className="block text-sm mb-1">Mobile No</label>
-							<input className="w-full border rounded px-3 py-2" value={phone} onChange={(e) => setPhone(e.target.value)} />
+							<input
+								type="tel"
+								inputMode="numeric"
+								pattern="[0-9]*"
+								className="w-full border rounded px-3 py-2"
+								value={phone}
+								onChange={(e) => setPhone(e.target.value.replace(/\D/g, ''))}
+								aria-label="Mobile number (digits only)"
+							/>
 						</div>
 						<div>
 							<label className="block text-sm mb-1">Service Type</label>
@@ -1989,11 +2074,32 @@ export default function AppointmentsPage() {
 
 				<div className="flex items-center justify-between px-1 pb-2">
 					<div className="text-sm text-gray-600">
-						{selectedRowId ? '1 row selected' : ''}
+						{canBulkChangeStatus && bulkSelectedIds.length > 0
+							? `${bulkSelectedIds.length} appointment${bulkSelectedIds.length === 1 ? '' : 's'} selected`
+							: selectedRowId ? '1 row selected' : ''}
 						{inlineEdit ? ' • Inline edit mode' : ''}
 					</div>
 
 					<div className="flex items-center gap-2">
+						{canBulkChangeStatus && (
+							<>
+								<button
+									type="button"
+									className="inline-flex items-center gap-2 rounded border border-blue-300 bg-blue-50 px-3 py-1.5 text-sm text-blue-700 hover:bg-blue-100 disabled:cursor-not-allowed disabled:opacity-50"
+									onClick={openBulkStatusDialog}
+									disabled={bulkSelectedIds.length < 2 || bulkStatusSaving}
+									title={bulkSelectedIds.length < 2 ? 'Select at least two appointments to change status' : 'Change status for selected appointments'}
+								>
+									<ListChecks className="h-4 w-4" />
+									Bulk Status
+								</button>
+								{bulkSelectedIds.length > 0 && (
+									<button type="button" className="rounded border px-3 py-1.5 text-sm hover:bg-gray-50" onClick={() => setBulkSelectedIds([])}>
+										Clear selection
+									</button>
+								)}
+							</>
+						)}
 						<button
 							type="button"
 							className="inline-flex items-center gap-2 rounded border px-3 py-1.5 text-sm hover:bg-gray-50"
@@ -2065,6 +2171,19 @@ export default function AppointmentsPage() {
 						<table className="w-full min-w-[1500px] border rounded">
 							<thead className="sticky top-0 z-10 bg-white">
 								<tr>
+									{canBulkChangeStatus && (
+										<th className="px-2 py-2 w-10 text-center">
+											<input
+												ref={selectAllCheckboxRef}
+												type="checkbox"
+												checked={allFilteredRowsSelected}
+												disabled={!filtered.length || bulkStatusSaving}
+												onChange={() => setBulkSelectedIds(allFilteredRowsSelected ? [] : filtered.map((appointment) => appointment.id))}
+												aria-label="Select all appointments matching the current filters"
+												title="Select all appointments matching the current filters"
+											/>
+										</th>
+									)}
 									{visibleCols.date && <SortTh k="date" label="Date" />}
 									{visibleCols.lab && <SortTh k="lab" label="Lab Name" />}
 									{visibleCols.tpa && <SortTh k="tpa" label="TPA Name" />}
@@ -2091,7 +2210,7 @@ export default function AppointmentsPage() {
 							<tbody>
 								{loading ? (
 									<tr>
-										<td colSpan={Math.max(visibleColCount, 1)} className="px-3 py-4 text-center text-sm text-gray-500">
+										<td colSpan={Math.max(tableColumnCount, 1)} className="px-3 py-4 text-center text-sm text-gray-500">
 											Loading…
 										</td>
 									</tr>
@@ -2100,7 +2219,7 @@ export default function AppointmentsPage() {
 										if (filtered.length === 0) {
 											return (
 												<tr>
-													<td colSpan={Math.max(visibleColCount, 1)} className="px-3 py-4 text-center text-sm text-gray-500">
+												<td colSpan={Math.max(tableColumnCount, 1)} className="px-3 py-4 text-center text-sm text-gray-500">
 														No appointments found
 													</td>
 												</tr>
@@ -2110,7 +2229,7 @@ export default function AppointmentsPage() {
 											const lab = labs.find(l => l.id === a.labId);
 											const vendor = (lab?.vendors?.find(v => v.id === a.vendorId)) || vendors.find(v => v.id === a.vendorId);
 											const ins = insurers.find(i => i.id === a.insuranceCompanyId);
-											const selected = selectedRowId === a.id;
+											const selected = selectedRowId === a.id || bulkSelectedIds.includes(a.id);
 
 											let visitTypeLabel = '';
 											if (a.visitType === 'CENTER') visitTypeLabel = 'Center';
@@ -2127,6 +2246,17 @@ export default function AppointmentsPage() {
 													title="Click row to edit"
 													onMouseDown={() => setSelectedRowId(a.id)}
 												>
+													{canBulkChangeStatus && (
+														<td className="px-2 py-2 text-center" onClick={(event) => event.stopPropagation()}>
+															<input
+																type="checkbox"
+																checked={bulkSelectedIds.includes(a.id)}
+																onChange={() => toggleBulkAppointment(a.id)}
+																onMouseDown={(event) => event.stopPropagation()}
+																aria-label={`Select ${a.clientName || a.clientRef || 'appointment'}`}
+															/>
+														</td>
+													)}
 													{visibleCols.date && <td className="px-3 py-2 text-sm whitespace-nowrap">{formatDateOnly(a.apptAt)}</td>}
 													{visibleCols.lab && <td className="px-3 py-2 text-sm">{lab?.nickName ?? ''}</td>}
 													{visibleCols.tpa && <td className="px-3 py-2 text-sm">{vendor?.tpaName ?? ''}</td>}
@@ -2230,7 +2360,7 @@ export default function AppointmentsPage() {
 									{visibleCols.extra && (
 										<tr className="border-t">
 											<td
-												colSpan={Math.max(visibleColCount - 1, 1)}
+												colSpan={Math.max(tableColumnCount - 1, 1)}
 												className="px-3 py-2 text-sm font-semibold text-right bg-gray-50"
 											>
 												Total Extra (Rs)
@@ -2243,7 +2373,7 @@ export default function AppointmentsPage() {
 									{visibleCols.testAmount && (
 										<tr className="border-t">
 											<td
-												colSpan={Math.max(visibleColCount - 1, 1)}
+												colSpan={Math.max(tableColumnCount - 1, 1)}
 												className="px-3 py-2 text-sm font-semibold text-right bg-gray-50"
 											>
 												Total Test Amount (Rs)
@@ -2256,7 +2386,7 @@ export default function AppointmentsPage() {
 									{visibleCols.totalAmount && (
 										<tr className="border-t">
 											<td
-												colSpan={Math.max(visibleColCount - 1, 1)}
+												colSpan={Math.max(tableColumnCount - 1, 1)}
 												className="px-3 py-2 text-sm font-semibold text-right bg-gray-50"
 											>
 												Total Amount (Rs)
@@ -2274,6 +2404,65 @@ export default function AppointmentsPage() {
 
 				{listErr && <div className="mt-3 text-sm text-red-600">{listErr}</div>}
 			</div>
+
+			{bulkStatusOpen && canBulkChangeStatus && (
+				<div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-3" role="presentation">
+					<div className="bg-white rounded-xl shadow-lg w-full max-w-lg max-h-[calc(100vh-1.5rem)] flex flex-col overflow-hidden" role="dialog" aria-modal="true" aria-labelledby="bulk-status-title">
+						<div className="flex items-center justify-between p-4 border-b">
+							<div>
+								<h3 id="bulk-status-title" className="font-semibold">Change Appointment Status</h3>
+								<p className="mt-1 text-sm text-gray-500">
+									{bulkSelectedIds.length} selected appointment{bulkSelectedIds.length === 1 ? '' : 's'}
+								</p>
+							</div>
+							<button type="button" className="p-1 rounded hover:bg-gray-100" onClick={() => setBulkStatusOpen(false)} disabled={bulkStatusSaving} aria-label="Close">
+								<X className="h-5 w-5" />
+							</button>
+						</div>
+						<div className="p-4 space-y-4 overflow-y-auto">
+							<label className="block text-sm font-medium" htmlFor="bulk-appointment-status">New status</label>
+							<select
+								id="bulk-appointment-status"
+								className="w-full rounded border px-3 py-2"
+								value={bulkStatus}
+								onChange={(event) => setBulkStatus(event.target.value)}
+								disabled={bulkStatusSaving}
+							>
+								{STATUS_OPTS.map((option) => <option key={option} value={option}>{option}</option>)}
+							</select>
+
+							{bulkStatusError && <div className="rounded border border-red-200 bg-red-50 p-3 text-sm text-red-700" role="alert">{bulkStatusError}</div>}
+
+							{bulkStatusResult && bulkStatusResult.failureCount > 0 && (
+								<div className="rounded border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900" role="alert">
+									<p className="font-medium">
+										Updated {bulkStatusResult.updatedCount}; could not update {bulkStatusResult.failureCount} appointment{bulkStatusResult.failureCount === 1 ? '' : 's'}.
+									</p>
+									<p className="mt-1">Successful changes were saved. Failed appointments remain selected.</p>
+									<ul className="mt-2 max-h-40 space-y-2 overflow-y-auto list-disc pl-5">
+										{bulkStatusResult.failures.map((failure) => (
+											<li key={failure.id}>
+												<span className="font-medium">{[failure.clientRef, failure.clientName].filter(Boolean).join(' — ') || failure.id}:</span> {failure.reason}
+											</li>
+										))}
+									</ul>
+								</div>
+							)}
+						</div>
+						<div className="p-3 border-t flex justify-end gap-2">
+							<button type="button" className="rounded border px-3 py-1.5" onClick={() => setBulkStatusOpen(false)} disabled={bulkStatusSaving}>Close</button>
+							<button
+								type="button"
+								className="inline-flex items-center gap-2 rounded bg-brand px-4 py-1.5 text-white disabled:opacity-60"
+								onClick={() => void applyBulkStatus()}
+								disabled={bulkStatusSaving || !bulkSelectedIds.length}
+							>
+								{bulkStatusSaving ? 'Applying…' : bulkStatusResult?.failureCount ? 'Retry failed appointments' : 'Apply'}
+							</button>
+						</div>
+					</div>
+				</div>
+			)}
 
 			{delOpen && (
 				<div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-3">
