@@ -38,9 +38,13 @@ export async function POST(req: Request) {
 		}
 
 		const body = await req.json().catch(() => ({}));
-		const ids = Array.isArray(body?.appointmentIds)
-			? Array.from(new Set(body.appointmentIds.filter((id: unknown): id is string => typeof id === 'string').map((id: string) => id.trim()).filter(Boolean)))
-			: [];
+		const requestedIds: string[] = [];
+		if (Array.isArray(body?.appointmentIds)) {
+			for (const value of body.appointmentIds as unknown[]) {
+				if (typeof value === 'string' && value.trim()) requestedIds.push(value.trim());
+			}
+		}
+		const ids: string[] = Array.from(new Set<string>(requestedIds));
 		const targetStatus = typeof body?.status === 'string' ? body.status.trim() : '';
 
 		if (ids.length < 1) {
