@@ -33,12 +33,6 @@ export async function PUT(req: Request, { params }: { params: { id: string } }) 
 		if (!id) return NextResponse.json({ error: 'Missing id' }, { status: 400 });
 
 		const body = await req.json().catch(() => ({}));
-		if (body.phone !== undefined && body.phone !== null) {
-			const mobileNumber = String(body.phone).trim();
-			if (mobileNumber && !/^\d+$/.test(mobileNumber)) {
-				return NextResponse.json({ error: 'Mobile number must contain digits only.' }, { status: 400 });
-			}
-		}
 
 		const existing = await prisma.appointment.findFirst({
 			where: { id, ...labScopeWhere(session), isActive: 1 },

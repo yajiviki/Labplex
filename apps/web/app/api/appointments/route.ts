@@ -301,9 +301,6 @@ export async function POST(req: Request) {
 			testAmountRs,
 		} = body;
 		const mobileNumber = phone == null ? '' : String(phone).trim();
-		if (mobileNumber && !/^\d+$/.test(mobileNumber)) {
-			return NextResponse.json({ error: 'Mobile number must contain digits only.' }, { status: 400 });
-		}
 		const requestedLabId = labId || (allowedLabIds?.[0] ?? null);
 		if (allowedLabIds !== null && (!requestedLabId || !canAccessLab(session, requestedLabId))) {
 			return Response.json({ error: 'You do not have access to the selected Lab.' }, { status: 403 });

@@ -1879,13 +1879,11 @@ export default function AppointmentsPage() {
 						<div>
 							<label className="block text-sm mb-1">Mobile No</label>
 							<input
-								type="tel"
-								inputMode="numeric"
-								pattern="[0-9]*"
+								type="text"
 								className="w-full border rounded px-3 py-2"
 								value={phone}
-								onChange={(e) => setPhone(e.target.value.replace(/\D/g, ''))}
-								aria-label="Mobile number (digits only)"
+								onChange={(e) => setPhone(e.target.value)}
+								aria-label="Mobile numbers, separated by commas"
 							/>
 						</div>
 						<div>
